@@ -609,32 +609,30 @@ const root = rootOf(t);
 if (!root || CLOSED.has(normStr(root.status?.status || ''))) continue;
 const s = normStr(t.status?.status || '');
 let key = null;
+// Estados de ClickUp (después del cambio de nombres): "sin asignar" (antes "próximos a entrar") solo cuenta
+// en el total y no pertenece a ninguna columna; "pend terceros" (antes "sin asignar") tiene su propia columna.
 if (s === 'sin asignar') key = 'sinAsignar';
+else if (s === 'pend terceros' || s === 'pend. terceros') key = 'pendTerceros';
 else if (s === 'cancelado') key = 'cancel';
 else if (POR_DIBUJAR.has(s)) key = 'porDibujar';
 else if (s === 'en dibujo') key = 'enDibujo';
 else if (s === 'enviado a aprobacion') key = 'enviadoAprob';
 else if (s === 'revision de constructivo') key = 'revision';
-else if (s === 'pendiente por obra' || s === 'proximos a entrar') key = 'pendObra';
+else if (s === 'pendiente por obra') key = 'pendObra';
 else if (FABRICA.has(s)) key = 'fabrica';
 if (!key) continue;
 let p = projects.get(root.id);
-if (!p) { p = { id: root.id, name: root.name || '', total: 0, cancel: 0, porDibujar: 0, enDibujo: 0, enviadoAprob: 0, revision: 0, pendObra: 0, fabrica: 0, sinAsignar: 0 }; projects.set(root.id, p); }
+if (!p) { p = { id: root.id, name: root.name || '', total: 0, cancel: 0, porDibujar: 0, enDibujo: 0, enviadoAprob: 0, revision: 0, pendObra: 0, pendTerceros: 0, fabrica: 0, sinAsignar: 0 }; projects.set(root.id, p); }
 p[key]++;
-if (key !== 'sinAsignar') p.total++;
-}
-// Proyectos "por iniciar": la tarea principal está en "sin asignar" y se lista aparte con todas sus subtareas.
-// En los demás proyectos, una subtarea "sin asignar" cuenta como pendiente por obra.
-for (const p of projects.values()) {
-const loose = p.sinAsignar;
-if (normStr(byId.get(p.id)?.status?.status || '') === 'sin asignar') { p.sinAsignar = p.total + loose; for (const c of ['cancel', 'porDibujar', 'enDibujo', 'enviadoAprob', 'revision', 'pendObra', 'fabrica']) p[c] = 0; }
-else { p.pendObra += loose; p.total += loose; p.sinAsignar = 0; }
+p.total++;   // todos los ítems cuentan en el total, incluidos los "sin asignar"
 }
 const list = [...projects.values()];
 const byName = (a, b) => a.name.localeCompare(b.name, 'es');
+// "Por iniciar" = todos los ítems del proyecto están "sin asignar": solo aparece el total.
+const soloSinAsignar = p => p.sinAsignar > 0 && p.sinAsignar === p.total;
 return {
-main: list.filter(p => p.porDibujar + p.enDibujo + p.enviadoAprob + p.revision + p.pendObra > 0).sort(byName),
-porIniciar: list.filter(p => p.sinAsignar > 0).sort(byName),
+main: list.filter(p => !soloSinAsignar(p) && p.porDibujar + p.enDibujo + p.enviadoAprob + p.revision + p.pendObra + p.pendTerceros > 0).sort(byName),
+porIniciar: list.filter(soloSinAsignar).sort(byName),
 };
 },
 
@@ -675,12 +673,12 @@ const { main, porIniciar } = this._estadoProyectos();
 if (!main.length && !porIniciar.length) { container.innerHTML = '<div class="wl-prompt"><p>No hay proyectos con ítems en diseño o pendientes.</p></div>'; return; }
 const titleCase = s => s.toLowerCase().replace(/(^|[\s\-/(])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
 const nameHtml = p => { const parts = (p.name || '').split(' / '); const rest = parts.slice(1).join(' / '); return `${esc(titleCase(parts[0].trim()))}${rest ? `<span class="ep-sub">${esc(rest)}</span>` : ''}`; };
-const COLS = ['total', 'cancel', 'porDibujar', 'enDibujo', 'enviadoAprob', 'revision', 'pendObra', 'fabrica'];
+const COLS = ['total', 'cancel', 'porDibujar', 'enDibujo', 'enviadoAprob', 'revision', 'pendObra', 'pendTerceros', 'fabrica'];
 const sums = Object.fromEntries(COLS.map(c => [c, 0]));
 let n = 0;
 const rowHtml = (v, p) => { n++; for (const c of COLS) sums[c] += v[c]; return `<tr><td class="ep-n ep-idx">${n}</td><td class="ep-name">${nameHtml(p)}</td>${COLS.map(c => `<td class="ep-n">${v[c]}</td>`).join('')}</tr>`; };
 const mainRows = main.map(p => rowHtml(p, p)).join('');
-const iniciarRows = porIniciar.map(p => rowHtml({ total: p.sinAsignar, cancel: 0, porDibujar: 0, enDibujo: 0, enviadoAprob: 0, revision: 0, pendObra: p.sinAsignar, fabrica: 0 }, p)).join('');
+const iniciarRows = porIniciar.map(p => rowHtml({ total: p.total, cancel: 0, porDibujar: 0, enDibujo: 0, enviadoAprob: 0, revision: 0, pendObra: 0, pendTerceros: 0, fabrica: 0 }, p)).join('');
 container.innerHTML = `<style>
 .ep-wrap { overflow-x: auto; }
 .ep-tbl { border-collapse: collapse; font-size: 13px; background: #fff; min-width: 780px; }
@@ -701,11 +699,11 @@ container.innerHTML = `<style>
 </style>
 <div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 10px"><h2 style="margin:0;font-size:18px">Estado de Proyectos</h2><button class="btn-secondary" onclick="Schedule._printEstadoProyectos()">🖨 Imprimir</button></div>
 <div class="ep-wrap"><table class="ep-tbl">
-<thead><tr><th>Nº</th><th>Proyecto</th><th>Total, ítems</th><th>Ítem<br>Cancelados</th><th>Por dibujar</th><th>En dibujo</th><th>Enviados a<br>aprobación</th><th>Revisión<br>constructivo</th><th>Pendientes<br>por obra</th><th>Enviados a<br>fábrica</th></tr></thead>
-<tbody>${mainRows}${iniciarRows ? `<tr><td class="ep-sec" colspan="10">PROYECTOS POR INICIAR</td></tr>${iniciarRows}` : ''}</tbody>
+<thead><tr><th>Nº</th><th>Proyecto</th><th>Total, ítems</th><th>Ítem<br>Cancelados</th><th>Por dibujar</th><th>En dibujo</th><th>Enviados a<br>aprobación</th><th>Revisión<br>constructivo</th><th>Pendientes<br>por obra</th><th>Pend.<br>terceros</th><th>Enviados a<br>fábrica</th></tr></thead>
+<tbody>${mainRows}${iniciarRows ? `<tr><td class="ep-sec" colspan="11">PROYECTOS POR INICIAR</td></tr>${iniciarRows}` : ''}</tbody>
 <tfoot><tr><td></td><td>Subtotal</td>${COLS.map(c => `<td class="ep-n">${sums[c]}</td>`).join('')}</tr></tfoot>
 </table></div>
-<p class="ep-note">Conteo de subtareas según su estado en ClickUp. "Proyectos por iniciar" = subtareas en estado "sin asignar".</p>`;
+<p class="ep-note">Conteo de subtareas según su estado en ClickUp. Los ítems "sin asignar" solo cuentan en el total, no en ninguna columna. "Proyectos por iniciar" = proyectos cuyos ítems están todos "sin asignar".</p>`;
 },
 
 _renderViewArea(area) {
