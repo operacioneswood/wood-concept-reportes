@@ -24,7 +24,8 @@
       <button class="nav-btn" data-screen="report" id="nav-btn-report" disabled>Reporte mensual</button>
       <button class="nav-btn" data-screen="dashboard">Dashboard histórico</button>
       <button class="nav-btn" data-screen="compare">Comparar meses</button>
-      <button class="nav-btn" data-screen="schedule">Cronograma</button>
+      <button class="nav-btn" data-screen="team">Resumen del equipo</button>
+      <button class="nav-btn" data-screen="schedule">Estado de proyectos</button>
     </div>
     <div class="nav-saved" id="nav-saved"></div>
   </nav>
@@ -216,13 +217,20 @@
       </div>
     </div>
 
-    <!-- ══════════════ SCREEN 5: SCHEDULE ══════════════ -->
+    <!-- ══════════════ SCREEN 5: RESUMEN DEL EQUIPO ══════════════ -->
+    <div id="screen-team" class="screen">
+      <div class="cmp-wrap">
+        <div class="cmp-header-row">
+          <h1 class="cmp-title">Resumen del equipo</h1>
+        </div>
+        <div id="team-picker" class="cmp-picker-row"></div>
+        <div id="team-body"></div>
+      </div>
+    </div>
+
+    <!-- ══════════════ SCREEN 6: ESTADO DE PROYECTOS ══════════════ -->
     <div id="screen-schedule" class="screen">
       <div class="sched-wrap">
-        <div class="sched-header">
-          <h1>Cronograma</h1>
-          <p class="dash-sub">Flujo de trabajo estimado por par Sr + Jr</p>
-        </div>
         <div id="sched-body"></div>
       </div>
     </div>
@@ -246,6 +254,7 @@
   <script src="js/charts.js"></script>
   <script src="js/dashboard.js"></script>
   <script src="js/compare.js"></script>
+  <script src="js/team.js"></script>
   <script src="js/schedule.js"></script>
   <script src="js/clickup.js"></script>
   <script src="js/app.js"></script>
