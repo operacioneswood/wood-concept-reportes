@@ -540,10 +540,24 @@ const Schedule = {
     if (!hasSource) {
       body.innerHTML = `<div class="wl-prompt">
         <div class="wl-prompt-icon">📅</div>
-        <p>Carga datos de ClickUp en <strong>Inicio</strong> para ver el cronograma.</p>
+        <p>Carga datos de ClickUp en <strong>Inicio</strong> para ver el estado de proyectos.</p>
       </div>`;
       return;
     }
+
+    // La pestaña ahora muestra solo "Estado de proyectos" (necesita la conexión por API de ClickUp,
+    // porque cuenta las subtareas por estado). El Cronograma y la Asignación ya no se muestran.
+    if (this._asignDraft) this._asignDraft.clear();
+    if (this._rawTasks) {
+      this._mainView = 'estado';
+      this._renderEstadoProyectos(body);
+    } else {
+      body.innerHTML = `<div class="wl-prompt">
+        <div class="wl-prompt-icon">📋</div>
+        <p>El estado de proyectos necesita la conexión con la <strong>API de ClickUp</strong>. Conéctala en <strong>Inicio</strong> (no funciona con un CSV).</p>
+      </div>`;
+    }
+    return;
 
     // Lazy-init draft map
     if (!this._asignDraft) this._asignDraft = new Map();
