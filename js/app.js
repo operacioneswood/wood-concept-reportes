@@ -46,6 +46,7 @@ const App = {
     });
     if (id === 'dashboard') Dashboard.render().catch(console.error);
     if (id === 'compare')   Compare.render().catch(console.error);
+    if (id === 'team')      Team.render().catch(console.error);
     if (id === 'schedule') {
       if (this._sourceMode === 'api' && this._cuApiData) {
         Schedule.renderFromAPI(this._cuApiData.rawTasks, this._cuApiData.fieldIds);
