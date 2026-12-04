@@ -5,17 +5,18 @@
 // mensual (Dibujo · Aprobado · Producción · Total por diseñador), pero:
 //   · se ve por sí sola,
 //   · se eligen los meses que se quieran (o todos), y
-//   · se pueden AGRUPAR (se suman) o COMPARAR (una columna por mes).
+//   · se pueden AGRUPAR (se suman) o COMPARAR (una tabla por mes y aparte la
+//     comparación: tabla única con 2 meses, gráfica de barras con 3 o más).
 // Lee los reportes guardados (Storage.loadAll), igual que Comparar meses.
 //
-// Depends on: config.js (MONTH_NAMES, MONTH_SHORT, DESIGNER_COLORS, esc, monthLabel), storage.js
+// Depends on: config.js (MONTH_NAMES, MONTH_SHORT, DESIGNER_COLORS, esc, monthLabel), storage.js, charts.js (Tooltip)
 // ─────────────────────────────────────────────────────────────
 
 const Team = {
   _stored:   [],
   _selected: null,     // Set de claves "AAAA_MM"; null = todavía no se eligió (= todos)
   _mode:     'sum',    // 'sum' = agrupar · 'cmp' = comparar
-  _metric:   'total',  // en comparar: 'total' | 'draw' | 'apv' | 'prod' | 'all'
+  _metric:   'total',  // en la gráfica: 'total' | 'draw' | 'apv' | 'prod'
   _METRICS: [
     { k: 'total', label: 'Total',      color: 'var(--text)' },
     { k: 'draw',  label: 'Dibujo',     color: 'var(--aprob-text)' },
@@ -163,22 +164,28 @@ const Team = {
     }
 
     const colorOf = n => colors[n] || DESIGNER_COLORS[n] || '#888888';
-    const rows = order.map(n => {
-      const v = acc[n], total = v.draw + v.apv + v.prod;
-      return `<tr><td class="ts-name"><span class="ts-dot" style="background:${colorOf(n)}"></span>${esc(n)}</td>
-        <td class="ts-num" style="color:var(--aprob-text)">${v.draw}</td>
-        <td class="ts-num" style="color:var(--apv-text)">${v.apv}</td>
-        <td class="ts-num" style="color:var(--prod-text)">${v.prod}</td>
-        <td class="ts-num ts-total">${total}</td></tr>`;
-    }).join('');
-    const teamTotal = team.draw + team.apv + team.prod;
-
     const rango = snaps.length === 1
       ? this._label(snaps[0])
       : `${this._label(snaps[0])} – ${this._label(snaps[snaps.length - 1])} · ${snaps.length} meses`;
 
     body.innerHTML = `
       <div class="section-heading">Equipo de diseño — ${esc(rango)}</div>
+      ${this._summaryTable(order, acc, team, colorOf)}
+      ${soloProd.length ? `<p class="cmp-picker-hint">${esc(soloProd.join(', '))}: reporte "Solo fábrica", solo aporta Producción.</p>` : ''}
+      <p class="cmp-picker-hint">Suma de los conteos del reporte de cada mes seleccionado (solo meses con reporte guardado).</p>`;
+  },
+
+  // La tabla "Equipo de diseño": la usan el agrupado y el detalle de cada mes.
+  _summaryTable(order, byName, team, colorOf) {
+    const rows = order.map(n => {
+      const v = byName[n], total = v.draw + v.apv + v.prod;
+      return `<tr><td class="ts-name"><span class="ts-dot" style="background:${colorOf(n)}"></span>${esc(n)}</td>
+        <td class="ts-num" style="color:var(--aprob-text)">${v.draw}</td>
+        <td class="ts-num" style="color:var(--apv-text)">${v.apv}</td>
+        <td class="ts-num" style="color:var(--prod-text)">${v.prod}</td>
+        <td class="ts-num ts-total">${total}</td></tr>`;
+    }).join('');
+    return `
       <table class="team-summary-table">
         <thead><tr>
           <th class="ts-name">Diseñador</th>
@@ -193,14 +200,12 @@ const Team = {
           <td class="ts-num ts-team" style="color:var(--aprob-text)">${team.draw}</td>
           <td class="ts-num ts-team" style="color:var(--apv-text)">${team.apv}</td>
           <td class="ts-num ts-team" style="color:var(--prod-text)">${team.prod}</td>
-          <td class="ts-num ts-team ts-total">${teamTotal}</td>
+          <td class="ts-num ts-team ts-total">${team.draw + team.apv + team.prod}</td>
         </tr></tfoot>
-      </table>
-      ${soloProd.length ? `<p class="cmp-picker-hint">${esc(soloProd.join(', '))}: reporte "Solo fábrica", solo aporta Producción.</p>` : ''}
-      <p class="cmp-picker-hint">Suma de los conteos del reporte de cada mes seleccionado (solo meses con reporte guardado).</p>`;
+      </table>`;
   },
 
-  // ── Tabla comparativa (una columna por mes) ────────────────
+  // ── Comparar ───────────────────────────────────────────────
 
   // Valor de un mes para una métrica. null = no hay dato (el diseñador no aparece
   // ese mes, o es un reporte "Solo fábrica", que no tiene dibujo ni aprobado).
@@ -220,30 +225,133 @@ const Team = {
     return d > 0 ? `<span class="tm-up">▲ ${d}</span>` : `<span class="tm-down">▼ ${-d}</span>`;
   },
 
-  _compareTable(months, names, colorOf, metric) {
-    const last = months[months.length - 1], prev = months[months.length - 2];
-    const show = (m, v) => { const n = this._value(m.s, v, metric.k); return n === null ? '<span class="tm-same">—</span>' : n; };
-    const rows = names.map(n => `<tr>
-        <td class="ts-name"><span class="ts-dot" style="background:${colorOf(n)}"></span>${esc(n)}</td>
-        ${months.map(m => `<td class="ts-num" style="color:${metric.color}">${show(m, m.c.byDesigner[n])}</td>`).join('')}
-        <td class="ts-num ts-total">${this._delta(prev.s, last.s, prev.c.byDesigner[n], last.c.byDesigner[n], metric.k)}</td>
-      </tr>`).join('');
+  // 2 meses: una sola tabla con Dibujo, Aprobado, Producción y Total lado a lado.
+  _pairTable(months, names, colorOf) {
+    const [prev, last] = months;
+    const metrics = [...this._METRICS.slice(1), this._METRICS[0]];      // Total al final, como al agrupar
+    const corto = m => prev.s.year === last.s.year ? MONTH_SHORT[m.s.month] : monthLabel(m.s.month, m.s.year);
+    const show = (m, v, k) => { const n = this._value(m.s, v, k); return n === null ? '<span class="tm-same">—</span>' : n; };
+    const cells = (vPrev, vLast, cls) => metrics.map(x => `
+        <td class="ts-num tm-sep ${cls}" style="color:${x.color}">${show(prev, vPrev, x.k)}</td>
+        <td class="ts-num ${cls}" style="color:${x.color}">${show(last, vLast, x.k)}</td>
+        <td class="ts-num ${cls}">${this._delta(prev.s, last.s, vPrev, vLast, x.k)}</td>`).join('');
     return `
       <div class="tm-scroll">
-        <table class="team-summary-table">
-          <thead><tr>
-            <th class="ts-name">Diseñador</th>
-            ${months.map(m => `<th class="ts-num" style="color:${metric.color}">${esc(monthLabel(m.s.month, m.s.year))}</th>`).join('')}
-            <th class="ts-num ts-total">${esc(MONTH_SHORT[last.s.month])} vs ${esc(MONTH_SHORT[prev.s.month])}</th>
-          </tr></thead>
-          <tbody>${rows}</tbody>
+        <table class="team-summary-table tm-pair">
+          <thead>
+            <tr>
+              <th class="ts-name" rowspan="2">Diseñador</th>
+              ${metrics.map(x => `<th class="ts-num tm-sep" colspan="3" style="color:${x.color}">${x.label}</th>`).join('')}
+            </tr>
+            <tr>
+              ${metrics.map(() => `<th class="ts-num tm-sep">${esc(corto(prev))}</th><th class="ts-num">${esc(corto(last))}</th><th class="ts-num">Dif.</th>`).join('')}
+            </tr>
+          </thead>
+          <tbody>${names.map(n => `<tr>
+            <td class="ts-name"><span class="ts-dot" style="background:${colorOf(n)}"></span>${esc(n)}</td>
+            ${cells(prev.c.byDesigner[n], last.c.byDesigner[n], '')}
+          </tr>`).join('')}</tbody>
           <tfoot><tr>
             <td class="ts-name ts-team">Equipo</td>
-            ${months.map(m => `<td class="ts-num ts-team" style="color:${metric.color}">${show(m, m.c.team)}</td>`).join('')}
-            <td class="ts-num ts-team ts-total">${this._delta(prev.s, last.s, prev.c.team, last.c.team, metric.k)}</td>
+            ${cells(prev.c.team, last.c.team, 'ts-team')}
           </tr></tfoot>
         </table>
       </div>`;
+  },
+
+  // ── Gráfica de barras (3 meses o más) ──────────────────────
+
+  // Un solo tono, de claro (mes más antiguo) a oscuro (mes más reciente).
+  _ramp(n) {
+    const stops = ['#84b9f3', '#6aabf1', '#519ced', '#338ced', '#257de0', '#2370cd', '#1b64be', '#1757ac', '#0f4a96', '#0e3d7e'];
+    const rgb = c => c.slice(1).match(/\w\w/g).map(h => parseInt(h, 16));
+    return Array.from({ length: n }, (_, i) => {
+      const t = (i / Math.max(1, n - 1)) * (stops.length - 1);
+      const a = Math.floor(t), b = Math.min(a + 1, stops.length - 1), A = rgb(stops[a]), B = rgb(stops[b]);
+      return '#' + A.map((v, k) => Math.round(v + (B[k] - v) * (t - a)).toString(16).padStart(2, '0')).join('');
+    });
+  },
+
+  // Escala del eje: números redondos y enteros.
+  _scale(max) {
+    const raw = Math.max(max, 1) / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = Math.max(1, [1, 2, 5, 10].map(f => f * mag).find(s => s >= raw));
+    const top = Math.ceil(Math.max(max, 1) / step) * step;
+    return { top, ticks: Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step) };
+  },
+
+  _chartData(months, names, metric) {
+    const all = names.map(n => ({ n, vals: months.map(m => this._value(m.s, m.c.byDesigner[n], metric)) }));
+    return { rows: all.filter(r => r.vals.some(v => v > 0)), omitted: all.filter(r => !r.vals.some(v => v > 0)).map(r => r.n) };
+  },
+
+  _chart(months, names, metric) {
+    const { rows, omitted } = this._chartData(months, names, metric.k);
+    if (!rows.length) return `<p class="cmp-empty-msg">No hay datos de ${metric.label} en estos meses.</p>`;
+    const colors = this._ramp(months.length);
+    const { top, ticks } = this._scale(Math.max(...rows.flatMap(r => r.vals.map(v => v || 0))));
+    const pct = v => (v / top) * 100;
+    const labels = months.length <= 4;                       // con más meses los números no caben sobre las barras
+    const groupMin = Math.max(66, months.length * 9 + 14);
+    const teamVal = m => { const v = this._value(m.s, m.c.team, metric.k); return v === null ? '—' : v; };
+
+    return `
+      <div class="tm-chart">
+        <div class="tm-legend">
+          ${months.map((m, i) => `<button type="button" class="tm-leg" data-leg="${i}">
+            <span class="tm-sw" style="background:${colors[i]}"></span>${esc(this._label(m.s))}
+            <span class="tm-leg-team">Equipo: ${teamVal(m)}</span></button>`).join('')}
+        </div>
+        <div class="tm-plot">
+          <div class="tm-axis">${ticks.map(t => `<span style="bottom:${pct(t)}%">${t}</span>`).join('')}</div>
+          <div class="tm-scroll tm-area-wrap">
+            <div class="tm-area" style="min-width:${rows.length * groupMin}px">
+              <div class="tm-grid">${ticks.map(t => `<i style="bottom:${pct(t)}%"></i>`).join('')}</div>
+              <div class="tm-groups">
+                ${rows.map((r, d) => `<div class="tm-group" tabindex="0" data-d="${d}" style="min-width:${groupMin}px"
+                    aria-label="${esc(r.n + ' — ' + months.map((m, i) => `${this._label(m.s)}: ${r.vals[i] === null ? 'sin dato' : r.vals[i]}`).join(', ')).replace(/"/g, '&quot;')}">
+                  <div class="tm-bars">${r.vals.map((v, i) => `<div class="tm-col" data-i="${i}">
+                    ${v > 0 ? `<div class="tm-bar" style="height:${pct(v)}%;background:${colors[i]}"></div>` : ''}
+                    ${labels && v !== null ? `<span class="tm-val" style="bottom:${pct(v)}%">${v}</span>` : ''}
+                  </div>`).join('')}</div>
+                  <div class="tm-xlabel">${esc(r.n)}</div>
+                </div>`).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      ${omitted.length ? `<p class="cmp-picker-hint">No aparecen en la gráfica (sin ${metric.label} en estos meses): ${esc(omitted.join(', '))}.</p>` : ''}
+      <p class="cmp-picker-hint">De claro a oscuro = del mes más antiguo al más reciente. Pasa el mouse sobre las barras para ver los números.</p>`;
+  },
+
+  // Detalle al pasar el mouse y resaltado de un mes desde la leyenda.
+  _bindChart(body, months, names, metric) {
+    const chart = body.querySelector('.tm-chart');
+    if (!chart) return;
+    const { rows } = this._chartData(months, names, metric.k);
+    const colors = this._ramp(months.length);
+    const html = (d, hi) => `<div class="tooltip-title">${esc(rows[d].n)} · ${metric.label}</div>
+      ${months.map((m, i) => `<div class="tooltip-row${i === hi ? ' tm-tip-on' : ''}">
+        <span><span class="tm-sw" style="background:${colors[i]}"></span>${esc(this._label(m.s))}</span>
+        <span>${rows[d].vals[i] === null ? 'sin dato' : rows[d].vals[i]}</span></div>`).join('')}`;
+
+    chart.querySelectorAll('.tm-group').forEach(g => {
+      const d = Number(g.dataset.d);
+      g.addEventListener('mousemove', e => {
+        const col = e.target.closest('.tm-col');
+        Tooltip.show(e.clientX, e.clientY, html(d, col ? Number(col.dataset.i) : -1));
+      });
+      g.addEventListener('focus', () => { const r = g.getBoundingClientRect(); Tooltip.show(r.right - 10, r.top + 60, html(d, -1)); });
+      g.addEventListener('mouseleave', () => Tooltip.hide());
+      g.addEventListener('blur', () => Tooltip.hide());
+    });
+
+    const highlight = i => chart.querySelectorAll('.tm-col').forEach(c => c.classList.toggle('tm-dim', i !== null && c.dataset.i !== i));
+    chart.querySelectorAll('[data-leg]').forEach(b => {
+      ['mouseenter', 'focus'].forEach(ev => b.addEventListener(ev, () => highlight(b.dataset.leg)));
+      ['mouseleave', 'blur'].forEach(ev => b.addEventListener(ev, () => highlight(null)));
+    });
   },
 
   _renderCompare(body, snaps) {
@@ -260,22 +368,30 @@ const Team = {
       }
     }
     const colorOf = n => colors[n] || DESIGNER_COLORS[n] || '#888888';
-    const shown = this._metric === 'all' ? this._METRICS : this._METRICS.filter(x => x.k === this._metric);
+    const pair = months.length === 2;
+    const metric = this._METRICS.find(x => x.k === this._metric) || this._METRICS[0];
     const soloProd = snaps.filter(s => s.mode === 'C').map(s => this._label(s));
-    const chip = (k, label) => `<button type="button" class="cmp-chip${this._metric === k ? ' active' : ''}" data-metric="${k}">${label}</button>`;
+    const chip = x => `<button type="button" class="cmp-chip${metric.k === x.k ? ' active' : ''}" data-metric="${x.k}">${x.label}</button>`;
+
+    const comparison = pair
+      ? `<div class="section-heading">Comparación — ${esc(this._label(months[1].s))} vs ${esc(this._label(months[0].s))}</div>
+         ${this._pairTable(months, names, colorOf)}
+         <p class="cmp-picker-hint">Dif. = ${esc(this._label(months[1].s))} comparado con ${esc(this._label(months[0].s))}: ▲ subió, ▼ bajó.</p>`
+      : `<div class="section-heading">Comparación — ${metric.label} en ${months.length} meses</div>
+         <div class="tm-metrics"><span class="cmp-picker-label">Comparar:</span>${this._METRICS.map(chip).join('')}</div>
+         ${this._chart(months, names, metric)}`;
 
     body.innerHTML = `
-      <div class="tm-metrics">
-        <span class="cmp-picker-label">Comparar:</span>
-        ${this._METRICS.map(x => chip(x.k, x.label)).join('')}
-        ${chip('all', 'Ver todo')}
-      </div>
-      ${shown.map(metric => `
-        <div class="section-heading">${metric.label} — comparación de ${snaps.length} meses</div>
-        ${this._compareTable(months, names, colorOf, metric)}`).join('')}
+      ${comparison}
       ${soloProd.length ? `<p class="cmp-picker-hint">${esc(soloProd.join(', '))}: reporte "Solo fábrica", no tiene Dibujo ni Aprobado.</p>` : ''}
-      <p class="cmp-picker-hint">La última columna compara los dos meses más recientes de los seleccionados.</p>`;
+      <div class="tm-months">
+        ${months.map(m => `
+          <div class="section-heading">Equipo de diseño — ${esc(this._label(m.s))}</div>
+          ${this._summaryTable(names.filter(n => m.c.byDesigner[n]), m.c.byDesigner, m.c.team, colorOf)}`).join('')}
+      </div>`;
 
+    Tooltip.hide();
+    if (!pair) this._bindChart(body, months, names, metric);
     body.querySelectorAll('[data-metric]').forEach(btn => {
       btn.addEventListener('click', () => { this._metric = btn.dataset.metric; this._renderTable(); });
     });
