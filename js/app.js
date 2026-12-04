@@ -408,75 +408,101 @@ const App = {
     if (dashBtn) dashBtn.addEventListener('click', () => this._showScreen('dashboard'));
   },
 
-  // ── Saved months chips ────────────────────────────────────
+  // ── Reportes guardados ────────────────────────────────────
 
   async refreshSavedMonths() {
-    await Promise.all([
-      this._refreshNavChips(),
-      this._refreshUploadList(),
-    ]);
+    const all = await Storage.loadAll();
+    this._refreshNavMenu(all);
+    this._refreshUploadList(all);
   },
 
-  async _refreshNavChips() {
+  _savedKey(s) { return `${s.year}_${String(s.month).padStart(2,'0')}`; },
+
+  // Agrupa por año (el más reciente primero); dentro del año, de enero a diciembre.
+  _byYear(all) {
+    const g = new Map();
+    all.forEach(s => { if (!g.has(s.year)) g.set(s.year, []); g.get(s.year).push(s); });
+    return [...g.entries()].sort((a, b) => b[0] - a[0])
+      .map(([year, items]) => [year, items.sort((a, b) => a.month - b.month)]);
+  },
+
+  async _openSaved(key) {
+    const [sy, sm] = key.split('_').map(Number);
+    const stored = await Storage.load(sy, sm);
+    if (!stored) return;
+    Report.renderFromStored(stored);
+    const navReport = document.getElementById('nav-btn-report');
+    if (navReport) navReport.disabled = false;
+    this._showScreen('report');
+  },
+
+  // Botón de la barra superior que despliega los meses guardados.
+  _refreshNavMenu(all) {
     const container = document.getElementById('nav-saved');
     if (!container) return;
-    const all = await Storage.loadAll();
-    container.innerHTML = all.map(s => {
-      const key = `${s.year}_${String(s.month).padStart(2,'0')}`;
-      return `<button class="nav-saved-chip" data-key="${key}" title="Modo ${s.mode || 'A'}">${esc(monthLabel(s.month, s.year))}</button>`;
-    }).join('');
-    container.querySelectorAll('.nav-saved-chip').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const [sy, sm] = btn.dataset.key.split('_').map(Number);
-        const stored = await Storage.load(sy, sm);
-        if (!stored) return;
-        Report.renderFromStored(stored);
-        const navReport = document.getElementById('nav-btn-report');
-        if (navReport) navReport.disabled = false;
-        this._showScreen('report');
-      });
-    });
+    if (!all.length) { container.innerHTML = ''; return; }
+    container.innerHTML = `
+      <button type="button" class="rg-toggle" aria-expanded="false" aria-controls="rg-menu">Reportes guardados <span class="rg-count">${all.length}</span> <span aria-hidden="true">▾</span></button>
+      <div class="rg-menu" id="rg-menu" hidden>
+        ${this._byYear(all).map(([year, items]) => `
+          <div class="rg-year">${year}</div>
+          <div class="rg-months">
+            ${items.map(s => `<button type="button" class="rg-month" data-key="${this._savedKey(s)}" title="${MONTH_NAMES[s.month]} ${year} · Modo ${esc(s.mode || 'A')}">${MONTH_SHORT[s.month]}</button>`).join('')}
+          </div>`).join('')}
+      </div>`;
+
+    container.onclick = e => {
+      if (e.target.closest('.rg-toggle')) { this._setSavedMenu(document.getElementById('rg-menu').hidden); return; }
+      const month = e.target.closest('.rg-month');
+      if (month) { this._setSavedMenu(false); this._openSaved(month.dataset.key); }
+    };
+
+    if (this._savedMenuBound) return;
+    this._savedMenuBound = true;
+    document.addEventListener('click', e => { if (!e.target.closest('#nav-saved')) this._setSavedMenu(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') this._setSavedMenu(false); });
   },
 
-  async _refreshUploadList() {
+  _setSavedMenu(open) {
+    const menu = document.getElementById('rg-menu');
+    const btn  = document.querySelector('.rg-toggle');
+    if (!menu || !btn) return;
+    menu.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+  },
+
+  // Lista de la pantalla de Inicio: tarjetas por año, con Ver y Eliminar.
+  _refreshUploadList(all) {
     const panel = document.getElementById('saved-months-panel');
     if (!panel) return;
-    const all = await Storage.loadAll();
     if (!all.length) {
       panel.classList.remove('visible');
       panel.innerHTML = '';
       return;
     }
     panel.classList.add('visible');
-    panel.innerHTML = [...all].reverse().map(s => {
-      const key   = `${s.year}_${String(s.month).padStart(2,'0')}`;
-      const label = monthLabel(s.month, s.year);
-      const saved = s.savedAt
-        ? new Date(s.savedAt).toLocaleDateString('es', { day:'2-digit', month:'short', year:'numeric' })
-        : '';
-      return `<div class="saved-item">
-        <div class="saved-item-info">
-          <span class="saved-item-label">${esc(label)}</span>
-          <span class="mode-badge mode-${(s.mode||'a').toLowerCase()}">${s.mode || 'A'}</span>
-          ${saved ? `<span class="saved-item-date">Guardado ${esc(saved)}</span>` : ''}
-        </div>
-        <div class="saved-item-actions">
-          <button class="btn-secondary btn-sm btn-load" data-key="${key}">Ver</button>
-          <button class="btn-secondary btn-sm btn-del"  data-key="${key}">Eliminar</button>
-        </div>
-      </div>`;
-    }).join('');
+    panel.innerHTML = '<div class="saved-months-panel-title">Reportes guardados</div>' + this._byYear(all).map(([year, items]) => `
+      <div class="rg-year">${year}</div>
+      <div class="rg-cards">
+        ${items.map(s => {
+          const key   = this._savedKey(s);
+          const mode  = s.mode || 'A';
+          const saved = s.savedAt
+            ? new Date(s.savedAt).toLocaleDateString('es', { day:'2-digit', month:'short', year:'numeric' })
+            : '';
+          return `<div class="rg-card">
+            <div class="rg-card-top"><span class="rg-card-month">${MONTH_NAMES[s.month]}</span><span class="rg-mode" title="Modo ${esc(mode)}">${esc(mode)}</span></div>
+            <div class="rg-date">${saved ? `Guardado ${esc(saved)}` : '&nbsp;'}</div>
+            <div class="rg-actions">
+              <button class="btn-secondary btn-sm btn-load" data-key="${key}">Ver</button>
+              <button class="btn-secondary btn-sm btn-del"  data-key="${key}">Eliminar</button>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>`).join('');
 
     panel.querySelectorAll('.btn-load').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const [sy, sm] = btn.dataset.key.split('_').map(Number);
-        const stored = await Storage.load(sy, sm);
-        if (!stored) return;
-        Report.renderFromStored(stored);
-        const navReport = document.getElementById('nav-btn-report');
-        if (navReport) navReport.disabled = false;
-        this._showScreen('report');
-      });
+      btn.addEventListener('click', () => this._openSaved(btn.dataset.key));
     });
 
     panel.querySelectorAll('.btn-del').forEach(btn => {
