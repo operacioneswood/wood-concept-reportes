@@ -2861,6 +2861,19 @@ body {
   margin-left: 4px;
 }
 
+/* Resumen del equipo: agrupar / comparar */
+.tm-modes { flex-basis: 100%; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.tm-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--card); }
+.tm-seg button { border: 0; background: transparent; padding: 7px 16px; font-family: 'Inter', 'DM Sans', sans-serif; font-size: 13px; font-weight: 500; color: var(--muted); cursor: pointer; }
+.tm-seg button:hover { background: var(--divider); color: var(--text); }
+.tm-seg button.on { background: var(--text); color: #fff; }
+.tm-metrics { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.tm-scroll { overflow-x: auto; }
+.tm-scroll .team-summary-table th, .tm-scroll .team-summary-table td { white-space: nowrap; }
+.tm-up { color: var(--green); font-weight: 600; }
+.tm-down { color: var(--red); font-weight: 600; }
+.tm-same { color: var(--faint); }
+
 /* Empty / no-data state */
 .cmp-empty {
   text-align: center;
