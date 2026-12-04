@@ -84,7 +84,9 @@ function niceStep(max, targetTicks) {
  *     visible: boolean,
  *   }]
  * }
- * opts = { yLabel, title, width, height }
+ * opts = { yLabel, title, width, height,
+ *          yMax, padRight,
+ *          tooltipFor(i) }                 // detalle de todas las líneas en el mes i
  */
 function createLineChart(canvasId, data, opts = {}) {
   const canvas = document.getElementById(canvasId);
@@ -94,12 +96,13 @@ function createLineChart(canvasId, data, opts = {}) {
   const H   = opts.height || 280;
   const ctx = setupCanvas(canvas, W, H);
 
-  const PAD = { top: 28, right: 20, bottom: 48, left: 52 };
+  const PAD = { top: 28, right: opts.padRight || 20, bottom: 48, left: 52 };
   const cW  = W - PAD.left - PAD.right;
   const cH  = H - PAD.top  - PAD.bottom;
 
   // Tooltip state
   let hoverPoint = null;
+  let hoverIndex = null;
 
   function draw() {
     ctx.clearRect(0, 0, W, H);
@@ -116,7 +119,7 @@ function createLineChart(canvasId, data, opts = {}) {
       for (const v of s.values) if (v != null) maxVal = Math.max(maxVal, v);
     }
     if (opts.refLine != null) maxVal = Math.max(maxVal, opts.refLine);
-    const yMax  = niceMax(maxVal || 10);
+    const yMax  = opts.yMax || niceMax(maxVal || 10);
     const yStep = niceStep(yMax, 5);
 
     // Grid lines + Y labels
@@ -164,6 +167,17 @@ function createLineChart(canvasId, data, opts = {}) {
       ctx.restore();
     }
 
+    // Guía vertical del mes bajo el mouse
+    if (hoverIndex != null) {
+      const hx = PAD.left + (nLabels === 1 ? cW / 2 : hoverIndex * xSpacing);
+      ctx.strokeStyle = '#c8c3bc';
+      ctx.lineWidth   = 1;
+      ctx.beginPath();
+      ctx.moveTo(hx, PAD.top);
+      ctx.lineTo(hx, PAD.top + cH);
+      ctx.stroke();
+    }
+
     // Series lines + dots
     for (const s of series) {
       if (!s.visible) continue;
@@ -193,7 +207,7 @@ function createLineChart(canvasId, data, opts = {}) {
         ctx.fillStyle = s.pointColorFn ? s.pointColorFn(v, i) : s.color;
         ctx.fill();
         // Hover highlight
-        if (hoverPoint && hoverPoint.name === s.name && hoverPoint.i === i) {
+        if (hoverIndex === i || (hoverPoint && hoverPoint.name === s.name && hoverPoint.i === i)) {
           ctx.beginPath();
           ctx.arc(px, py, 7, 0, Math.PI * 2);
           ctx.strokeStyle = s.color;
@@ -223,9 +237,19 @@ function createLineChart(canvasId, data, opts = {}) {
     const labels  = data.labels  || [];
     const nLabels = labels.length;
     const xSpacing = cW / Math.max(nLabels - 1, 1);
+
+    if (opts.tooltipFor) {
+      const inside = mx > PAD.left - 24 && mx < PAD.left + cW + 24 && my > PAD.top - 10 && my < PAD.top + cH + 28;
+      hoverIndex = inside && nLabels ? Math.min(nLabels - 1, Math.max(0, Math.round((mx - PAD.left) / xSpacing))) : null;
+      draw();
+      if (hoverIndex != null) Tooltip.show(e.clientX, e.clientY, opts.tooltipFor(hoverIndex));
+      else Tooltip.hide();
+      return;
+    }
+
     let maxVal = 0;
     for (const s of data.series) if (s.visible) for (const v of s.values) if (v != null) maxVal = Math.max(maxVal, v);
-    const yMax = niceMax(maxVal || 10);
+    const yMax = opts.yMax || niceMax(maxVal || 10);
 
     let found = null, best = Infinity;
     for (const s of data.series) {
@@ -250,7 +274,7 @@ function createLineChart(canvasId, data, opts = {}) {
       Tooltip.hide();
     }
   });
-  canvas.addEventListener('mouseleave', () => { hoverPoint = null; draw(); Tooltip.hide(); });
+  canvas.addEventListener('mouseleave', () => { hoverPoint = null; hoverIndex = null; draw(); Tooltip.hide(); });
 
   return { draw, canvas };
 }
