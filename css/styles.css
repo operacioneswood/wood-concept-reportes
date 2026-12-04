@@ -137,16 +137,68 @@ body {
 .nav-btn:disabled { opacity: .35; cursor: not-allowed; }
 
 .nav-saved {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  overflow-x: auto;
   padding-left: 16px;
   border-left: 1px solid var(--border);
-  max-width: 360px;
   flex-shrink: 0;
 }
 .nav-saved:empty { display: none; }
+
+/* ── Reportes guardados: menú de la barra y tarjetas de Inicio ── */
+.rg-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-family: 'Inter', 'DM Sans', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rg-toggle:hover, .rg-toggle[aria-expanded="true"] { background: var(--divider); }
+.rg-count { background: var(--divider); border-radius: 100px; padding: 0 7px; font-size: 11px; color: var(--muted); }
+.rg-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: min(360px, 92vw);
+  max-height: 70vh;
+  overflow-y: auto;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  box-shadow: var(--shadow-lg);
+  padding: 4px 14px 14px;
+}
+.rg-year { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 6px; }
+.rg-months { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.rg-month {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 0;
+  font-family: 'Inter', 'DM Sans', sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  cursor: pointer;
+}
+.rg-month:hover { background: var(--blue-bg); border-color: var(--blue); color: var(--blue); }
+.rg-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.rg-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: var(--bg); }
+.rg-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.rg-card-month { font-size: 13px; font-weight: 600; color: var(--text); }
+.rg-mode { background: var(--blue-bg); color: var(--blue); border-radius: 4px; padding: 0 6px; font-size: 11px; font-weight: 600; }
+.rg-date { font-size: 11px; color: var(--muted); margin: 3px 0 8px; }
+.rg-actions { display: flex; gap: 6px; }
+.rg-actions button { flex: 1; padding: 4px 0; font-size: 12px; }
 
 .nav-month-chip {
   flex-shrink: 0;
