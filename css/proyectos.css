@@ -79,8 +79,8 @@
 .pv-fila:hover td.pv-col-nombre { background: #faf8f5; }
 
 /* Grupos por estado */
-.pv-fila-grupo td { position: sticky; left: 0; background: #fff; height: 44px; padding-top: 10px; border-bottom: 1px solid var(--border); }
-.pv-grupo-btn { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; cursor: pointer; padding: 0; font: inherit; }
+.pv-fila-grupo td { background: #fff; height: 44px; padding-top: 10px; border-bottom: 1px solid var(--border); }
+.pv-grupo-btn { position: sticky; left: 10px; display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; cursor: pointer; padding: 0; font: inherit; }
 .pv-grupo-n { color: var(--muted); font-weight: 600; font-size: 12px; }
 .pv-caret { display: inline-block; font-size: 11px; color: var(--muted); transition: transform .12s; }
 .pv-caret.abierto { transform: rotate(90deg); }
