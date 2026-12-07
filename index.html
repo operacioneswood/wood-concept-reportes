@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/proyectos.css">
 </head>
 <body>
 
@@ -21,6 +22,7 @@
     </div>
     <div class="nav-links">
       <button class="nav-btn active" data-screen="upload">Inicio</button>
+      <button class="nav-btn" data-screen="proyectos">Proyectos</button>
       <button class="nav-btn" data-screen="report" id="nav-btn-report" disabled>Reporte mensual</button>
       <button class="nav-btn" data-screen="dashboard">Dashboard histórico</button>
       <button class="nav-btn" data-screen="compare">Comparar meses</button>
@@ -235,6 +237,11 @@
       </div>
     </div>
 
+    <!-- ══════════════ SCREEN 7: PROYECTOS (portal) ══════════════ -->
+    <div id="screen-proyectos" class="screen">
+      <div class="pv-wrap" id="pv-body"></div>
+    </div>
+
   </div><!-- .app-body -->
 
   <!-- Shared floating tooltip -->
@@ -258,5 +265,9 @@
   <script src="js/schedule.js"></script>
   <script src="js/clickup.js"></script>
   <script src="js/app.js"></script>
+
+  <!-- Pestaña Proyectos: lee la base del portal (Supabase) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/proyectos.js"></script>
 </body>
 </html>
