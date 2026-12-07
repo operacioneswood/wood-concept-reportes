@@ -1,0 +1,700 @@
+// ─────────────────────────────────────────────────────────────
+// js/proyectos.js — Pestaña "Proyectos" (la vista principal de Diseño)
+//
+// Igual a la vista Proyectos de ClickUp, pero leyendo la base del portal:
+//   - proyectos agrupados por estado, con cuántos hay en cada grupo
+//   - cada proyecto se abre para ver sus OPs debajo
+//   - las mismas columnas, búsqueda (también en los campos) y modo "Yo"
+//   - avance del proyecto y cuántas OPs hay en cada estado
+//
+// Por ahora es de SOLO LECTURA: mientras ClickUp sea el sistema oficial,
+// los cambios se hacen allá y llegan aquí en la copia de cada 5 minutos.
+//
+// Necesita: supabase-js (CDN) y que la persona entre con su cuenta.
+// No usa nada del resto de la app, salvo el botón y la pantalla del menú.
+// ─────────────────────────────────────────────────────────────
+
+const PV_CONFIG = {
+  supabaseUrl: 'https://uldbmnvstmeukkqdunnz.supabase.co',
+  supabaseKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVsZGJtbnZzdG1ldWtrcWR1bm56Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE4NzY2MDEsImV4cCI6MjA5NzQ1MjYwMX0.SvaLILKDyO-c9Hl4OQktBjQYysvMkK9wRsh-JxiNPmo',
+  portalUrl:   'https://wood-concept-bitacoras.vercel.app',
+  bitacora:    'diseno',
+  zona:        'America/Panama',
+  refrescarMs: 5 * 60 * 1000,
+};
+
+// Columnas, en el orden de la vista de ClickUp
+const PV_COLUMNAS = [
+  { k: 'estado',                         t: 'Estado',                      tipo: 'estado' },
+  { k: 'prioridad',                      t: 'Prioridad',                   tipo: 'prioridad' },
+  { k: 'no_op',                          t: 'NO. OP',                      tipo: 'texto' },
+  { k: 'asignados',                      t: 'Asignados',                   tipo: 'asignados' },
+  { k: 'fecha_limite',                   t: 'Fecha límite',                tipo: 'nativo-fecha' },
+  { k: 'entrega_estimada',               t: 'ENTREGA ESTIMADA',            tipo: 'fecha' },
+  { k: 'cierre_de_venta',                t: 'CIERRE DE VENTA',             tipo: 'fecha' },
+  { k: 'asignado_a_disenador',           t: 'ASIGNADO A DISEÑADOR',        tipo: 'fecha' },
+  { k: 'fecha_de_levantamiento',         t: 'FECHA DE LEVANTAMIENTO',      tipo: 'fecha' },
+  { k: 'envio_de_checklist',             t: 'ENVÍO DE CHECKLIST',          tipo: 'fecha' },
+  { k: 'respuesta_de_checklist',         t: 'RESPUESTA DE CHECKLIST',      tipo: 'fecha' },
+  { k: 'fecha_inicio',                   t: 'Fecha de inicio',             tipo: 'nativo-fecha' },
+  { k: 'fin_de_dibujo_de_aprobacion',    t: 'FIN DE DIBUJO DE APROBACIÓN', tipo: 'fecha' },
+  { k: 'envio_a_aprobacion',             t: 'ENVÍO A APROBACIÓN',          tipo: 'fecha' },
+  { k: 'aprobado',                       t: 'APROBADO',                    tipo: 'fecha' },
+  { k: 'no_de_correcciones',             t: 'NO. DE CORRECCIONES',         tipo: 'numero' },
+  { k: 'envio_a_fabrica',                t: 'ENVÍO A FÁBRICA',             tipo: 'fecha' },
+  { k: 'inicio_reproceso',               t: 'Inicio Reproceso',            tipo: 'fecha' },
+  { k: 'causa_reproceso',                t: 'Causa Reproceso',             tipo: 'desplegable' },
+  { k: 'fin_reproceso',                  t: 'Fin Reproceso',               tipo: 'fecha' },
+  { k: 'plano_de_produccion',            t: 'PLANO DE PRODUCCION',         tipo: 'adjunto' },
+  { k: 'acabado',                        t: 'ACABADO',                     tipo: 'texto' },
+  { k: 'comentarios',                    t: 'Comentarios',                 tipo: 'comentarios' },
+  { k: 'creado_en',                      t: 'Fecha de creación',           tipo: 'nativo-fecha' },
+  { k: 'dias',                           t: 'Días',                        tipo: 'numero' },
+  { k: 'nivel',                          t: 'Nivel',                       tipo: 'numero' },
+];
+
+const PV_PRIORIDAD = {
+  urgente: { t: 'Urgente', c: '#f50000', o: 1 },
+  alta:    { t: 'Alta',    c: '#f8ae00', o: 2 },
+  normal:  { t: 'Normal',  c: '#6fddff', o: 3 },
+  baja:    { t: 'Baja',    c: '#b5bcc2', o: 4 },
+};
+
+const VistaProyectos = {
+  sb: null,
+  session: null,
+  yo: null,            // fila de portal.usuarios
+  nivel: null,         // 'ver' | 'editar' | null
+  datos: null,         // { proyectos, ops, hora }
+  estados: { proyecto: new Map(), op: new Map() },
+  campos: new Map(),
+  usuarios: new Map(),
+  opsDe: new Map(),    // proyecto_id -> [ops]
+  cargando: false,
+  visible: false,
+  _timer: null,
+  ui: null,
+
+  // ── Arranque ─────────────────────────────────────────────
+
+  init() {
+    this.ui = this._leerUI();
+    this.raiz = document.getElementById('pv-body');
+    const btn = document.querySelector('.nav-btn[data-screen="proyectos"]');
+    if (!this.raiz || !btn) return;
+
+    if (typeof supabase === 'undefined') {
+      this.raiz.innerHTML = this._aviso('No se pudo cargar la conexión con el portal. Revisa el internet y recarga la página.', 'error');
+      return;
+    }
+
+    this.sb = supabase.createClient(PV_CONFIG.supabaseUrl, PV_CONFIG.supabaseKey, {
+      db: { schema: 'portal' },
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
+    });
+
+    // El menú de la app ya cambia de pantalla; aquí solo se dibuja.
+    btn.addEventListener('click', () => this.mostrar());
+    document.querySelectorAll('.nav-btn').forEach(b => {
+      if (b !== btn) b.addEventListener('click', () => { this.visible = false; });
+    });
+
+    this.sb.auth.onAuthStateChange((evento, session) => {
+      this.session = session;
+      if (evento === 'SIGNED_IN' && sessionStorage.getItem('pv-abrir')) {
+        sessionStorage.removeItem('pv-abrir');
+        btn.click();
+      } else if (evento === 'SIGNED_OUT') {
+        this.yo = null; this.datos = null;
+        if (this.visible) this.mostrar();
+      }
+    });
+
+    // Volviendo de Google: abrir la pestaña directo
+    if (sessionStorage.getItem('pv-abrir') && /[?&]code=/.test(location.search)) {
+      setTimeout(() => { if (!this.visible) btn.click(); }, 300);
+    }
+    if (/[?&](error|error_description)=/.test(location.search)) {
+      sessionStorage.removeItem('pv-abrir');
+      const p = new URLSearchParams(location.search);
+      this._errorEntrar = p.get('error_description') || p.get('error');
+      history.replaceState(null, '', location.pathname);
+      setTimeout(() => btn.click(), 300);
+    }
+
+    // Se actualiza sola mientras la pestaña está abierta
+    this._timer = setInterval(() => {
+      if (this.visible && !document.hidden && this.yo) this.cargar();
+    }, PV_CONFIG.refrescarMs);
+  },
+
+  async mostrar() {
+    this.visible = true;
+    const { data } = await this.sb.auth.getSession();
+    this.session = data.session;
+    if (!this.session) return this._pantallaEntrar();
+
+    if (!this.yo) {
+      this.raiz.innerHTML = this._cargandoHTML('Revisando tu acceso…');
+      const ok = await this._cargarUsuario();
+      if (!ok) return;
+    }
+    if (!this.datos) {
+      this.raiz.innerHTML = this._cargandoHTML('Cargando proyectos…');
+      await this.cargar();
+    } else {
+      this.dibujar();
+    }
+  },
+
+  // ── Entrar ───────────────────────────────────────────────
+
+  _pantallaEntrar() {
+    let error = '';
+    if (this._errorEntrar) {
+      error = /database error/i.test(this._errorEntrar)
+        ? 'Esa cuenta no tiene permiso para entrar al portal. Usa tu correo @woodconcept.net, o pide a un administrador que te invite.'
+        : 'No se pudo entrar: ' + this._errorEntrar;
+      this._errorEntrar = null;
+    }
+    this.raiz.innerHTML = `
+      <div class="pv-entrar">
+        <div class="pv-entrar-icono">📐</div>
+        <h2>Proyectos</h2>
+        <p>Esta pestaña lee los proyectos del portal de Wood Concept. Entra con tu cuenta para verlos.</p>
+        ${error ? this._aviso(this._esc(error), 'error') : ''}
+        <button class="pv-btn-google" id="pv-entrar">
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+          Entrar con Google
+        </button>
+        <p class="pv-nota">Usa tu correo <strong>@woodconcept.net</strong>. Solo se pide una vez en este navegador.</p>
+      </div>`;
+    document.getElementById('pv-entrar').addEventListener('click', async () => {
+      sessionStorage.setItem('pv-abrir', '1');
+      const { error } = await this.sb.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } },
+      });
+      if (error) {
+        sessionStorage.removeItem('pv-abrir');
+        this.raiz.querySelector('.pv-entrar').insertAdjacentHTML('beforeend', this._aviso('No se pudo abrir Google: ' + this._esc(error.message), 'error'));
+      }
+    });
+  },
+
+  async _salir() {
+    await this.sb.auth.signOut();
+    this.yo = null; this.datos = null;
+    this._pantallaEntrar();
+  },
+
+  async _cargarUsuario() {
+    const { data: yo, error } = await this.sb.from('usuarios')
+      .select('id, nombre, email, iniciales, color, es_admin')
+      .eq('auth_id', this.session.user.id).maybeSingle();
+    if (error || !yo) {
+      this.raiz.innerHTML = this._sinAcceso(error
+        ? 'No se pudo revisar tu usuario: ' + this._esc(error.message)
+        : 'Tu cuenta entró, pero tu usuario está desactivado o no está registrado en el portal. Pídele acceso a un administrador.');
+      return false;
+    }
+    let nivel = yo.es_admin ? 'editar' : null;
+    if (!nivel) {
+      const { data: ub } = await this.sb.from('usuario_bitacoras')
+        .select('nivel').eq('usuario_id', yo.id).eq('bitacora', PV_CONFIG.bitacora).maybeSingle();
+      nivel = ub ? ub.nivel : null;
+    }
+    if (!nivel) {
+      this.raiz.innerHTML = this._sinAcceso(`<strong>${this._esc(yo.email)}</strong> no tiene acceso a la bitácora de Diseño. Pídele acceso a un administrador del portal.`);
+      return false;
+    }
+    this.yo = yo;
+    this.nivel = nivel;
+    return true;
+  },
+
+  _sinAcceso(texto) {
+    return `<div class="pv-entrar">
+      <div class="pv-entrar-icono">🔒</div>
+      <h2>Sin acceso</h2>
+      ${this._aviso(texto, 'error')}
+      <button class="pv-btn" id="pv-otra">Entrar con otra cuenta</button>
+    </div>${this._bindLuego(() => document.getElementById('pv-otra')?.addEventListener('click', () => this._salir()))}`;
+  },
+
+  // ── Datos ────────────────────────────────────────────────
+
+  async cargar() {
+    if (this.cargando) return;
+    this.cargando = true;
+    try {
+      const [rv, re, rc, ru] = await Promise.all([
+        this.sb.rpc('vista_proyectos', { p_con_cerrados: !!this.ui.cerrados }),
+        this.estados.op.size ? { data: null } : this.sb.from('estados').select('aplica, clave, nombre, color, orden, tipo'),
+        this.campos.size     ? { data: null } : this.sb.from('campos').select('clave, nombre, tipo, opciones'),
+        this.sb.from('usuarios').select('id, nombre, iniciales, color'),
+      ]);
+      const err = rv.error || re.error || rc.error || ru.error;
+      if (err) throw err;
+
+      if (re.data) re.data.forEach(e => this.estados[e.aplica].set(e.clave, e));
+      if (rc.data) rc.data.forEach(c => this.campos.set(c.clave, c));
+      this.usuarios = new Map((ru.data || []).map(u => [u.id, u]));
+
+      this.datos = rv.data || { proyectos: [], ops: [] };
+      this.opsDe = new Map();
+      for (const o of this.datos.ops) {
+        if (!this.opsDe.has(o.padre_id)) this.opsDe.set(o.padre_id, []);
+        this.opsDe.get(o.padre_id).push(o);
+      }
+      this._error = null;
+    } catch (e) {
+      console.error(e);
+      this._error = e.message || String(e);
+    } finally {
+      this.cargando = false;
+    }
+    if (this.visible) this.dibujar();
+  },
+
+  // ── Estado de la vista (se guarda en este navegador) ─────
+
+  _leerUI() {
+    let u = {};
+    try { u = JSON.parse(localStorage.getItem('pv-ui') || '{}'); } catch (e) { u = {}; }
+    return {
+      buscar:    '',
+      yo:        !!u.yo,
+      cerrados:  !!u.cerrados,
+      orden:     u.orden || { k: 'nombre', dir: 1 },
+      grupos:    u.grupos || { 'proyecto terminado': true },   // true = contraído
+      abiertos:  new Set(u.abiertos || []),                    // proyectos abiertos
+      ocultas:   new Set(u.ocultas || []),                     // columnas ocultas
+    };
+  },
+
+  _guardarUI() {
+    const u = this.ui;
+    localStorage.setItem('pv-ui', JSON.stringify({
+      yo: u.yo, cerrados: u.cerrados, orden: u.orden, grupos: u.grupos,
+      abiertos: [...u.abiertos].slice(-300), ocultas: [...u.ocultas],
+    }));
+  },
+
+  // ── Dibujar ──────────────────────────────────────────────
+
+  dibujar() {
+    if (!this.datos && this._error) {
+      this.raiz.innerHTML = this._aviso('No se pudieron cargar los proyectos: ' + this._esc(this._error), 'error')
+        + `<button class="pv-btn" id="pv-reintentar">Reintentar</button>`;
+      document.getElementById('pv-reintentar').onclick = () => this.cargar();
+      return;
+    }
+    if (!this.datos) return;
+
+    const cols = PV_COLUMNAS.filter(c => !this.ui.ocultas.has(c.k));
+    const grupos = this._agrupar();
+    const total = grupos.reduce((s, g) => s + g.filas.length, 0);
+    const scroll = this.raiz.querySelector('.pv-tabla-wrap');
+    const pos = scroll ? { x: scroll.scrollLeft, y: scroll.scrollTop } : null;
+
+    const hora = this.datos.hora ? this._hora(this.datos.hora) : '';
+    this.raiz.innerHTML = `
+      <div class="pv-encabezado">
+        <div>
+          <h1 class="pv-titulo">Proyectos</h1>
+          <div class="pv-sub">${total} proyecto${total !== 1 ? 's' : ''} · actualizado a las ${hora}
+            <span class="pv-chip-lectura" title="Mientras ClickUp sea el sistema oficial, los cambios se hacen en ClickUp y llegan aquí en unos minutos.">Solo lectura · copia de ClickUp</span>
+          </div>
+        </div>
+        <div class="pv-usuario">
+          <span class="pv-avatar" style="background:${this._esc(this.yo.color || '#8a5a3b')}">${this._esc(this.yo.iniciales || '?')}</span>
+          <span class="pv-usuario-nombre">${this._esc(this.yo.nombre)}</span>
+          <button class="pv-link" id="pv-salir" title="Salir y entrar con otra cuenta">Cambiar</button>
+        </div>
+      </div>
+
+      <div class="pv-barra">
+        <input type="search" id="pv-buscar" class="pv-buscar" placeholder="Buscar en nombre, descripción y campos…" value="${this._esc(this.ui.buscar)}">
+        <button class="pv-toggle ${this.ui.yo ? 'on' : ''}" id="pv-yo" title="Solo lo asignado a ti">👤 Yo</button>
+        <button class="pv-toggle ${this.ui.cerrados ? 'on' : ''}" id="pv-cerrados" title="Incluir proyectos terminados y OPs completadas">Mostrar cerrados</button>
+        <span class="pv-espacio"></span>
+        <button class="pv-btn-sec" id="pv-expandir">Abrir todos</button>
+        <button class="pv-btn-sec" id="pv-contraer">Cerrar todos</button>
+        <div class="pv-menu-cols">
+          <button class="pv-btn-sec" id="pv-cols-btn">Columnas ▾</button>
+          <div class="pv-cols" id="pv-cols" hidden>
+            ${PV_COLUMNAS.map(c => `<label><input type="checkbox" data-col="${c.k}" ${this.ui.ocultas.has(c.k) ? '' : 'checked'}> ${this._esc(c.t)}</label>`).join('')}
+          </div>
+        </div>
+        <button class="pv-btn-sec" id="pv-recargar" title="Volver a leer ahora">↻</button>
+      </div>
+      ${this._error ? this._aviso('La última actualización falló: ' + this._esc(this._error) + '. Se muestran los datos anteriores.', 'error') : ''}
+
+      <div class="pv-tabla-wrap">
+        <table class="pv-tabla">
+          <thead><tr>
+            <th class="pv-col-nombre">${this._th({ k: 'nombre', t: 'Nombre' })}</th>
+            ${cols.map(c => `<th class="pv-col-${c.tipo}">${this._th(c)}</th>`).join('')}
+          </tr></thead>
+          ${grupos.map(g => this._grupoHTML(g, cols)).join('')}
+        </table>
+        ${total === 0 ? `<div class="pv-vacio">${this.ui.buscar || this.ui.yo ? 'Nada coincide con la búsqueda.' : 'No hay proyectos.'}</div>` : ''}
+      </div>`;
+
+    if (pos) {
+      const w = this.raiz.querySelector('.pv-tabla-wrap');
+      w.scrollLeft = pos.x; w.scrollTop = pos.y;
+    }
+    this._eventos();
+  },
+
+  _th(c) {
+    const o = this.ui.orden;
+    const flecha = o.k === c.k ? (o.dir > 0 ? ' ▲' : ' ▼') : '';
+    return `<button class="pv-th" data-orden="${c.k}">${this._esc(c.t)}${flecha}</button>`;
+  },
+
+  _grupoHTML(g, cols) {
+    const contraido = !!this.ui.grupos[g.clave];
+    const e = g.estado || { nombre: g.clave.toUpperCase(), color: '#87909e' };
+    let html = `<tbody class="pv-grupo">
+      <tr class="pv-fila-grupo"><td colspan="${cols.length + 1}">
+        <button class="pv-grupo-btn" data-grupo="${this._esc(g.clave)}">
+          <span class="pv-caret ${contraido ? '' : 'abierto'}">▸</span>
+          <span class="pv-pill" style="background:${this._esc(e.color)}">${this._esc(e.nombre)}</span>
+          <span class="pv-grupo-n">${g.filas.length}</span>
+        </button>
+      </td></tr>`;
+    if (!contraido) {
+      for (const f of g.filas) {
+        html += this._filaHTML(f.item, cols, false, f.ops.length, f.abierto);
+        if (f.abierto) for (const op of f.ops) html += this._filaHTML(op, cols, true, 0, false);
+      }
+    }
+    return html + '</tbody>';
+  },
+
+  _filaHTML(it, cols, esOp, nOps, abierto) {
+    const todas = this.opsDe.get(it.id) || [];
+    let nombre = '';
+    if (!esOp) {
+      const caret = todas.length
+        ? `<button class="pv-caret-btn" data-abrir="${this._esc(it.id)}" title="${abierto ? 'Esconder' : 'Ver'} las OPs"><span class="pv-caret ${abierto ? 'abierto' : ''}">▸</span></button>`
+        : '<span class="pv-caret-vacio"></span>';
+      nombre += caret;
+    } else {
+      nombre += '<span class="pv-sangria"></span>';
+    }
+    const est = this._estado(it);
+    nombre += `<span class="pv-punto" style="background:${this._esc(est.color)}" title="${this._esc(est.nombre)}"></span>`;
+    nombre += `<a class="pv-nombre" href="https://app.clickup.com/t/${encodeURIComponent(it.id)}" target="_blank" rel="noopener" title="Abrir en ClickUp">${this._resaltar(it.nombre)}</a>`;
+    if (!esOp && todas.length) {
+      nombre += `<span class="pv-nops" title="${this._esc(this._resumenOps(todas))}">⤷ ${todas.length}</span>`;
+      if (it.avance != null) {
+        nombre += `<span class="pv-avance" title="Avance del proyecto: ${it.avance}%"><span style="width:${Math.max(0, Math.min(100, it.avance))}%"></span></span><span class="pv-avance-n">${it.avance}%</span>`;
+      }
+    }
+    if (esOp && it.avance != null) nombre += `<span class="pv-avance-n" title="Avance de la OP">${it.avance}%</span>`;
+    if (it.descripcion) nombre += '<span class="pv-icono" title="Tiene descripción">≡</span>';
+    if (it.n_adjuntos) nombre += `<span class="pv-icono" title="${it.n_adjuntos} adjunto${it.n_adjuntos !== 1 ? 's' : ''}">📎</span>`;
+    for (const t of it.etiquetas || []) nombre += `<span class="pv-etiqueta">${this._esc(t)}</span>`;
+
+    return `<tr class="pv-fila ${esOp ? 'pv-op' : 'pv-proyecto'}">
+      <td class="pv-col-nombre"><div class="pv-nombre-celda">${nombre}</div></td>
+      ${cols.map(c => `<td class="pv-col-${c.tipo}">${this._celda(it, c)}</td>`).join('')}
+    </tr>`;
+  },
+
+  _celda(it, c) {
+    const v = this._valor(it, c);
+    if (v == null || v === '' || (Array.isArray(v) && !v.length)) return '';
+    switch (c.tipo) {
+      case 'estado': {
+        const e = this._estado(it);
+        return `<span class="pv-pill" style="background:${this._esc(e.color)}">${this._esc(e.nombre)}</span>`;
+      }
+      case 'prioridad': {
+        const p = PV_PRIORIDAD[v];
+        return p ? `<span class="pv-prioridad"><span class="pv-bandera" style="color:${p.c}">⚑</span>${p.t}</span>` : '';
+      }
+      case 'asignados':
+        return `<span class="pv-avatares">${v.map(id => {
+          const u = this.usuarios.get(id);
+          if (!u) return '';
+          return `<span class="pv-avatar" style="background:${this._esc(u.color || '#8a5a3b')}" title="${this._esc(u.nombre)}">${this._esc(u.iniciales || u.nombre.slice(0, 2).toUpperCase())}</span>`;
+        }).join('')}</span>`;
+      case 'fecha':
+      case 'nativo-fecha': {
+        const clase = c.k === 'fecha_limite' ? this._claseVence(it, v) : '';
+        return `<span class="pv-fecha ${clase}" title="${this._esc(this._fechaLarga(v))}">${this._fecha(v)}</span>`;
+      }
+      case 'numero':
+        return `<span class="pv-num">${this._esc(v)}</span>`;
+      case 'desplegable': {
+        const campo = this.campos.get(c.k);
+        const op = campo && (campo.opciones || []).find(o => o.id === v);
+        return op ? `<span class="pv-pill pv-pill-suave" style="background:${this._esc(op.color || '#e5e7eb')}">${this._esc(op.nombre)}</span>` : '';
+      }
+      case 'adjunto':
+        return v.map(a => a.url
+          ? `<a class="pv-archivo" href="${this._esc(a.url)}" target="_blank" rel="noopener" title="${this._esc(a.nombre)}">📄 ${this._esc(this._corto(a.nombre, 22))}</a>`
+          : `<span class="pv-archivo">📄 ${this._esc(this._corto(a.nombre, 22))}</span>`).join(' ');
+      case 'comentarios':
+        return `<span class="pv-coment">💬 ${v}</span>`;
+      default:
+        return `<span class="pv-texto" title="${this._esc(v)}">${this._resaltar(String(v))}</span>`;
+    }
+  },
+
+  _valor(it, c) {
+    switch (c.k) {
+      case 'estado':       return it.estado;
+      case 'prioridad':    return it.prioridad;
+      case 'asignados':    return it.asignados;
+      case 'fecha_limite': return it.fecha_limite;
+      case 'fecha_inicio': return it.fecha_inicio;
+      case 'creado_en':    return it.creado_en;
+      case 'comentarios':  return it.n_comentarios || null;
+      default:             return (it.valores || {})[c.k];
+    }
+  },
+
+  _estado(it) {
+    const m = this.estados[it.tipo] || new Map();
+    return m.get(it.estado) || { nombre: String(it.estado || '').toUpperCase(), color: '#87909e', orden: 999 };
+  },
+
+  // ── Agrupar, filtrar y ordenar ───────────────────────────
+
+  _agrupar() {
+    const q = this._norm(this.ui.buscar.trim());
+    const yo = this.ui.yo ? this.yo.id : null;
+    const porGrupo = new Map();
+
+    for (const p of this.datos.proyectos) {
+      let ops = (this.opsDe.get(p.id) || []).slice();
+      const pCoincide = (!q || this._coincide(p, q)) && (!yo || (p.asignados || []).includes(yo));
+
+      let opsVisibles = ops;
+      if (q || yo) {
+        const opsQueCoinciden = ops.filter(o => (!q || this._coincide(o, q)) && (!yo || (o.asignados || []).includes(yo)));
+        if (!pCoincide && !opsQueCoinciden.length) continue;
+        opsVisibles = pCoincide ? ops : opsQueCoinciden;
+      }
+
+      const forzarAbierto = !pCoincide && opsVisibles.length > 0;
+      const fila = {
+        item: p,
+        ops: this._ordenar(opsVisibles),
+        abierto: forzarAbierto || this.ui.abiertos.has(p.id),
+      };
+      if (!porGrupo.has(p.estado)) porGrupo.set(p.estado, []);
+      porGrupo.get(p.estado).push(fila);
+    }
+
+    const grupos = [...porGrupo.entries()].map(([clave, filas]) => {
+      const ordenadas = this._ordenar(filas.map(f => f.item));
+      const pos = new Map(ordenadas.map((it, i) => [it.id, i]));
+      filas.sort((a, b) => pos.get(a.item.id) - pos.get(b.item.id));
+      return { clave, estado: this.estados.proyecto.get(clave), filas };
+    });
+    grupos.sort((a, b) => (a.estado?.orden ?? 999) - (b.estado?.orden ?? 999));
+    return grupos;
+  },
+
+  _ordenar(items) {
+    const { k, dir } = this.ui.orden;
+    const col = PV_COLUMNAS.find(c => c.k === k);
+    const clave = it => {
+      if (k === 'nombre') return this._norm(it.nombre);
+      if (!col) return null;
+      const v = this._valor(it, col);
+      if (v == null || v === '') return null;
+      switch (col.tipo) {
+        case 'estado':      return this._estado(it).orden;
+        case 'prioridad':   return PV_PRIORIDAD[v]?.o ?? 9;
+        case 'fecha': case 'nativo-fecha': return new Date(v).getTime();
+        case 'numero':      return Number(v);
+        case 'comentarios': return Number(v);
+        case 'asignados':   return this._norm(v.map(id => this.usuarios.get(id)?.nombre || '').join(' '));
+        case 'desplegable': return this._norm((this.campos.get(k)?.opciones || []).find(o => o.id === v)?.nombre || '');
+        case 'adjunto':     return v.length;
+        default:            return this._norm(String(v));
+      }
+    };
+    return items.slice().sort((a, b) => {
+      const x = clave(a), y = clave(b);
+      if (x == null && y == null) return this._norm(a.nombre).localeCompare(this._norm(b.nombre), 'es', { numeric: true });
+      if (x == null) return 1;          // vacíos siempre al final
+      if (y == null) return -1;
+      const r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'es', { numeric: true });
+      return r * dir || this._norm(a.nombre).localeCompare(this._norm(b.nombre), 'es', { numeric: true });
+    });
+  },
+
+  _coincide(it, q) {
+    if (!it._texto) {
+      const partes = [it.nombre, it.descripcion || '', ...(it.etiquetas || [])];
+      for (const [k, v] of Object.entries(it.valores || {})) {
+        const campo = this.campos.get(k);
+        if (campo?.tipo === 'desplegable') partes.push((campo.opciones || []).find(o => o.id === v)?.nombre || '');
+        else if (Array.isArray(v)) partes.push(v.map(a => a?.nombre || '').join(' '));
+        else if (typeof v === 'string' || typeof v === 'number') partes.push(String(v));
+      }
+      it._texto = this._norm(partes.join(' · '));
+    }
+    return it._texto.includes(q);
+  },
+
+  _resumenOps(ops) {
+    const n = new Map();
+    for (const o of ops) n.set(o.estado, (n.get(o.estado) || 0) + 1);
+    return [...n.entries()]
+      .sort((a, b) => (this.estados.op.get(a[0])?.orden ?? 999) - (this.estados.op.get(b[0])?.orden ?? 999))
+      .map(([e, c]) => `${c} ${this.estados.op.get(e)?.nombre?.toLowerCase() || e}`)
+      .join(' · ');
+  },
+
+  // ── Eventos ──────────────────────────────────────────────
+
+  _eventos() {
+    const r = this.raiz;
+    const buscar = r.querySelector('#pv-buscar');
+    buscar.addEventListener('input', () => {
+      clearTimeout(this._tBuscar);
+      this._tBuscar = setTimeout(() => {
+        this.ui.buscar = buscar.value;
+        this.dibujar();
+        const b = this.raiz.querySelector('#pv-buscar');
+        b.focus(); b.setSelectionRange(b.value.length, b.value.length);
+      }, 200);
+    });
+    r.querySelector('#pv-yo').onclick = () => { this.ui.yo = !this.ui.yo; this._guardarUI(); this.dibujar(); };
+    r.querySelector('#pv-cerrados').onclick = async () => {
+      this.ui.cerrados = !this.ui.cerrados; this._guardarUI();
+      this.raiz.querySelector('#pv-cerrados').textContent = 'Cargando…';
+      await this.cargar();
+    };
+    r.querySelector('#pv-recargar').onclick = () => { r.querySelector('#pv-recargar').textContent = '…'; this.cargar(); };
+    r.querySelector('#pv-salir').onclick = () => this._salir();
+    r.querySelector('#pv-expandir').onclick = () => {
+      for (const p of this.datos.proyectos) if ((this.opsDe.get(p.id) || []).length) this.ui.abiertos.add(p.id);
+      for (const k of Object.keys(this.ui.grupos)) this.ui.grupos[k] = false;
+      this._guardarUI(); this.dibujar();
+    };
+    r.querySelector('#pv-contraer').onclick = () => { this.ui.abiertos.clear(); this._guardarUI(); this.dibujar(); };
+
+    const colsBtn = r.querySelector('#pv-cols-btn');
+    const colsMenu = r.querySelector('#pv-cols');
+    colsBtn.onclick = e => { e.stopPropagation(); colsMenu.hidden = !colsMenu.hidden; };
+    colsMenu.addEventListener('click', e => e.stopPropagation());
+    colsMenu.addEventListener('change', e => {
+      const k = e.target.dataset.col;
+      if (!k) return;
+      if (e.target.checked) this.ui.ocultas.delete(k); else this.ui.ocultas.add(k);
+      this._guardarUI(); this.dibujar();
+      this.raiz.querySelector('#pv-cols').hidden = false;
+    });
+    if (!this._clicFuera) {
+      this._clicFuera = true;
+      document.addEventListener('click', () => { const m = document.getElementById('pv-cols'); if (m) m.hidden = true; });
+    }
+
+    r.querySelector('.pv-tabla').addEventListener('click', e => {
+      const g = e.target.closest('[data-grupo]');
+      if (g) {
+        const k = g.dataset.grupo;
+        this.ui.grupos[k] = !this.ui.grupos[k];
+        this._guardarUI(); this.dibujar(); return;
+      }
+      const a = e.target.closest('[data-abrir]');
+      if (a) {
+        const id = a.dataset.abrir;
+        if (this.ui.abiertos.has(id)) this.ui.abiertos.delete(id); else this.ui.abiertos.add(id);
+        this._guardarUI(); this.dibujar(); return;
+      }
+      const th = e.target.closest('[data-orden]');
+      if (th) {
+        const k = th.dataset.orden;
+        const o = this.ui.orden;
+        this.ui.orden = o.k === k ? { k, dir: -o.dir } : { k, dir: 1 };
+        this._guardarUI(); this.dibujar();
+      }
+    });
+  },
+
+  // ── Ayudas ───────────────────────────────────────────────
+
+  _hoy() {
+    return new Date().toLocaleDateString('en-CA', { timeZone: PV_CONFIG.zona });   // AAAA-MM-DD
+  },
+
+  _dia(v) {
+    return new Date(v).toLocaleDateString('en-CA', { timeZone: PV_CONFIG.zona });
+  },
+
+  _claseVence(it, v) {
+    const tipo = this._estado(it).tipo;
+    if (tipo === 'cerrado' || tipo === 'cancelado') return '';
+    const d = this._dia(v), hoy = this._hoy();
+    return d < hoy ? 'pv-vencida' : d === hoy ? 'pv-hoy' : '';
+  },
+
+  _fecha(v) {
+    const d = new Date(v);
+    if (isNaN(d)) return '';
+    const mismoAnio = this._dia(v).slice(0, 4) === this._hoy().slice(0, 4);
+    return d.toLocaleDateString('es-PA', {
+      timeZone: PV_CONFIG.zona, day: 'numeric', month: 'short', ...(mismoAnio ? {} : { year: '2-digit' }),
+    }).replace('.', '');
+  },
+
+  _fechaLarga(v) {
+    const d = new Date(v);
+    return isNaN(d) ? '' : d.toLocaleDateString('es-PA', { timeZone: PV_CONFIG.zona, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  },
+
+  _hora(v) {
+    return new Date(v).toLocaleTimeString('es-PA', { timeZone: PV_CONFIG.zona, hour: 'numeric', minute: '2-digit' });
+  },
+
+  _norm(s) {
+    return String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  },
+
+  _resaltar(texto) {
+    const q = this.ui.buscar.trim();
+    const t = this._esc(texto);
+    if (!q) return t;
+    const n = this._norm(texto), nq = this._norm(q);
+    const i = n.indexOf(nq);
+    if (i < 0) return t;
+    return this._esc(texto.slice(0, i)) + '<mark>' + this._esc(texto.slice(i, i + q.length)) + '</mark>' + this._esc(texto.slice(i + q.length));
+  },
+
+  _corto(s, n) {
+    s = String(s || '');
+    return s.length > n ? s.slice(0, n - 1) + '…' : s;
+  },
+
+  _esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  },
+
+  _aviso(html, tipo) {
+    return `<div class="pv-aviso ${tipo || ''}">${html}</div>`;
+  },
+
+  _cargandoHTML(texto) {
+    return `<div class="pv-cargando"><span class="pv-spinner"></span>${this._esc(texto)}</div>`;
+  },
+
+  // Corre una función después de que el HTML ya está en la página
+  _bindLuego(fn) {
+    setTimeout(fn, 0);
+    return '';
+  },
+};
+
+document.addEventListener('DOMContentLoaded', () => VistaProyectos.init());
