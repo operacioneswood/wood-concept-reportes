@@ -72,7 +72,10 @@
 
   const adminAjustes = () => !!(V.yo && V.yo.es_admin && typeof V.editarAjustes === 'function');   // ✎ para editar estados y campos (solo admin)
 
-  function editable() { return F.d.oficial && V.nivel === 'editar'; }
+  // Editable cuando el portal ya es el oficial; mientras tanto, solo para administradores (modo prueba)
+  const esAdm = () => !!(V.yo && V.yo.es_admin);
+  function modoPrueba() { return !F.d.oficial && V.nivel === 'editar' && esAdm(); }
+  function editable() { return V.nivel === 'editar' && (F.d.oficial || esAdm()); }
 
   let _toastT;
   function aviso(txt, mal) {
@@ -167,6 +170,7 @@
           <button class="fi-x" data-fi="cerrar" title="Cerrar (Esc)">✕</button>
         </div>
         ${!ed ? `<div class="fi-lectura">${d.oficial ? 'Tu usuario solo puede ver este ítem.' : 'Solo lectura: ClickUp sigue siendo el sistema oficial. Aquí puedes ver todo y usar el chat.'}</div>` : ''}
+        ${modoPrueba() ? '<div class="fi-lectura fi-prueba">Modo prueba (solo administradores): ClickUp sigue siendo el sistema oficial, así que lo que cambies aquí no llega a ClickUp y la próxima sincronización puede pisarlo. Los demás ven esta ficha en solo lectura.</div>' : ''}
         ${ed ? `<input class="fi-titulo-in" data-fi-campo="nombre" value="${esc(it.nombre)}">` : `<h2 class="fi-titulo">${esc(it.nombre)}</h2>`}
         ${props(d, it, esOp, ed)}
         <div class="fi-sec">
@@ -198,7 +202,7 @@
 
   function props(d, it, esOp, ed) {
     const sig = esOp && ed ? siguiente(it) : null;
-    const asig = d.asignados.map(id => `<span class="fi-persona">${avatar(id)}<span>${esc(nombreU(id))}</span>${ed ? `<button class="fi-q" data-fi="desasignar" data-id="${esc(id)}" title="Quitar">✕</button>` : ''}</span>`).join('');
+    const asig = d.asignados.map(id => `<span class="fi-persona" ${ed ? 'data-fi="menu-asignar" title="Cambiar asignados" style="cursor:pointer"' : ''}>${avatar(id)}<span>${esc(nombreU(id))}</span>${ed ? `<button class="fi-q" data-fi="desasignar" data-id="${esc(id)}" title="Quitar">✕</button>` : ''}</span>`).join('');
     const p = PV_PRIORIDAD[it.prioridad];
     return `<div class="fi-props">
       <div class="fi-p"><span class="fi-pl">Estado</span><span class="fi-pv">
@@ -264,8 +268,12 @@
         for (let i = 1; i <= max; i++) h += `<button class="fi-em ${v >= i ? 'on' : ''}" ${ed ? `data-fi="emoji" data-k="${esc(c.clave)}" data-n="${i}"` : 'disabled'}>${esc(em)}</button>`;
         return `<span class="fi-ems">${h}</span>`;
       }
-      case 'adjunto':
-        return Array.isArray(v) && v.length ? v.map(a => a.url ? `<a class="pv-archivo" href="${esc(a.url)}" target="_blank" rel="noopener">📄 ${esc(corto(a.nombre, 34))}</a>` : `<span class="pv-archivo">📄 ${esc(corto(a.nombre, 34))}</span>`).join(' ') : vacio;
+      case 'adjunto': {
+        const propios = F.d.adj.filter(a => a.campo === c.clave).map(filaAdj);
+        const viejos = Array.isArray(v) ? v.map(a => a.url ? `<a class="pv-archivo" href="${esc(a.url)}" target="_blank" rel="noopener">📄 ${esc(corto(a.nombre, 34))}</a>` : `<span class="pv-archivo">📄 ${esc(corto(a.nombre, 34))}</span>`) : [];
+        const lista = propios.concat(viejos).join(' ');
+        return (lista || (ed ? '' : vacio)) + (ed ? botonSubir(c.clave, '＋ Subir') : '');
+      }
       default:
         return v != null ? esc(typeof v === 'object' ? JSON.stringify(v) : v) : vacio;
     }
@@ -279,10 +287,26 @@
         <span class="fi-sub-f">${s.fecha_limite ? esc(fmt(s.fecha_limite)) : ''}</span></a>`).join('')}</div>`;
   }
 
+  // Un archivo: enlace externo (ClickUp, Drive) o archivo guardado en el portal (se abre con un enlace temporal)
+  function filaAdj(a) {
+    const link = a.url_externa
+      ? `<a class="pv-archivo fi-adj" href="${esc(a.url_externa)}" target="_blank" rel="noopener">📄 ${esc(a.nombre)}</a>`
+      : (a.ruta ? `<a class="pv-archivo fi-adj" href="#" data-fi="abrir-adj" data-ruta="${esc(a.ruta)}">📄 ${esc(a.nombre)}</a>` : `<span class="pv-archivo fi-adj">📄 ${esc(a.nombre)}</span>`);
+    const quitar = editable() && (a.subido_por === V.yo.id || esAdm())
+      ? `<button class="fi-q" data-fi="borrar-adj" data-id="${esc(a.id)}" data-ruta="${esc(a.ruta || '')}" title="Quitar el archivo">✕</button>` : '';
+    return `<span class="fi-adjf">${link}${quitar}</span>`;
+  }
+
+  function botonSubir(campo, txt) {
+    return `<label class="pv-btn-sec fi-subir" style="cursor:pointer;font-size:12px;padding:3px 10px;margin-left:8px;font-weight:500">${txt || '＋ Subir PDF o archivo'}<input type="file" multiple hidden data-fi-archivo data-campo="${esc(campo || '')}"></label>`;
+  }
+
   function adjuntos(d) {
-    if (!d.adj.length) return '';
-    return `<div class="fi-sec"><div class="fi-sec-t">Adjuntos <span class="fi-n">${d.adj.length}</span></div>
-      ${d.adj.map(a => a.url_externa ? `<a class="pv-archivo fi-adj" href="${esc(a.url_externa)}" target="_blank" rel="noopener">📄 ${esc(a.nombre)}</a>` : `<span class="pv-archivo fi-adj">📄 ${esc(a.nombre)}</span>`).join('')}</div>`;
+    const ed = editable();
+    const sueltos = d.adj.filter(a => !a.campo);
+    if (!sueltos.length && !ed) return '';
+    return `<div class="fi-sec"><div class="fi-sec-t">Adjuntos <span class="fi-n">${sueltos.length}</span>${ed ? botonSubir('') : ''}</div>
+      ${sueltos.map(filaAdj).join('') || '<div class="fi-vacio">Sin archivos</div>'}</div>`;
   }
 
   // ── Historial y chat ────────────────────────────────────
@@ -426,6 +450,51 @@
     refrescarTabla();
   }
 
+  // ── Archivos (PDF, planos…) ─────────────────────────────
+
+  // Nombre seguro para el almacenamiento (el nombre original se guarda aparte, para mostrarlo)
+  const slugArchivo = n => {
+    const i = n.lastIndexOf('.');
+    const base = i > 0 ? n.slice(0, i) : n, ext = i > 0 ? n.slice(i).toLowerCase().replace(/[^a-z0-9.]/g, '') : '';
+    return (base.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80) || 'archivo') + ext;
+  };
+
+  async function subirArchivos(input) {
+    const archivos = [...input.files], campo = input.dataset.campo || null;
+    input.value = '';
+    if (!archivos.length) return;
+    const itemId = F.id, bucket = V.sb.storage.from('portal-adjuntos');
+    let n = 0;
+    for (const f of archivos) {
+      if (f.size > 50 * 1024 * 1024) { aviso(f.name + ' pasa de 50 MB', true); continue; }
+      const ruta = itemId + '/' + Date.now() + '-' + slugArchivo(f.name);
+      aviso('Subiendo ' + f.name + '…');
+      const s = await bucket.upload(ruta, f, { contentType: f.type || 'application/octet-stream', upsert: false });
+      if (s.error) { aviso('No se pudo subir ' + f.name + ': ' + s.error.message, true); continue; }
+      const r = await V.sb.from('adjuntos').insert({ item_id: itemId, campo, nombre: f.name, ruta, tipo_mime: f.type || null, tamano: f.size, subido_por: V.yo.id });
+      if (r.error) { await bucket.remove([ruta]); aviso('No se pudo guardar ' + f.name + ': ' + r.error.message, true); continue; }
+      n++;
+    }
+    if (n) aviso(n === 1 ? 'Archivo subido' : n + ' archivos subidos');
+    if (F && F.id === itemId) await recargar();
+  }
+
+  async function abrirAdjunto(ruta) {
+    const w = window.open('', '_blank');                         // se abre ya para que el navegador no lo bloquee
+    const r = await V.sb.storage.from('portal-adjuntos').createSignedUrl(ruta, 300);
+    if (r.error) { if (w) w.close(); aviso('No se pudo abrir el archivo: ' + r.error.message, true); return; }
+    if (w) w.location = r.data.signedUrl; else window.open(r.data.signedUrl, '_blank');
+  }
+
+  async function quitarAdjunto(id, ruta) {
+    if (!confirm('¿Quitar este archivo?')) return;
+    await escribir(async () => {
+      const r = await V.sb.from('adjuntos').delete().eq('id', id);
+      if (!r.error && ruta) await V.sb.storage.from('portal-adjuntos').remove([ruta]);
+      return r;
+    }, 'Archivo quitado');
+  }
+
   // ── Eventos de la ficha ─────────────────────────────────
 
   function clic(e) {
@@ -442,7 +511,9 @@
                           : V.sb.from('seguidores').insert({ item_id: F.id, usuario_id: V.yo.id }), sigo ? 'Ya no sigues este ítem' : 'Ahora sigues este ítem');
     }
     else if (a === 'borrar-com') { if (confirm('¿Borrar tu comentario?')) escribir(() => V.sb.from('comentarios').delete().eq('id', b.dataset.id), 'Comentario borrado'); }
+    else if (a === 'abrir-adj') { e.preventDefault(); abrirAdjunto(b.dataset.ruta); }
     else if (!editable()) return;
+    else if (a === 'borrar-adj') quitarAdjunto(b.dataset.id, b.dataset.ruta);
     else if (a === 'menu-estado') {
       const it = F.d.it;
       const lista = F.d.estados.filter(x => x.aplica === it.tipo && x.activo).sort((x, y) => x.orden - y.orden);
@@ -471,6 +542,8 @@
       if (k === 'descripcion') { if (v !== (F.d.it.descripcion || '')) guardar({ descripcion: v || null }); return; }
       if (k === 'fecha_inicio' || k === 'fecha_limite') { guardar({ [k]: v ? dia9(v) : null }); return; }
       if (k === 'prioridad') { guardar({ prioridad: v || null }); return; }
+    } else if (t.dataset.fiArchivo !== undefined) {
+      subirArchivos(t);
     } else if (t.dataset.fiValor) {
       const c = campoDe(t.dataset.fiValor);
       if (!c) return;
