@@ -34,7 +34,23 @@
     .ed-lapiz-txt { opacity: 1; font: 500 12px 'DM Sans', sans-serif; margin-left: 8px; }
     .ed-mas-th { position: sticky; right: 0; min-width: 46px; text-align: center; background: #faf7f2; }
     .ed-mas { border: 1px solid #d8cfc2; background: #fff; border-radius: 50%; width: 24px; height: 24px; cursor: pointer; color: #7a7068; line-height: 1; font-size: 16px; padding: 0; }
-    .ed-mas:hover { background: #efe9e1; color: #2b2622; }`;
+    .ed-mas:hover { background: #efe9e1; color: #2b2622; }
+    .ed-pop { position: fixed; z-index: 2147482000; width: 300px; max-height: min(70vh, 520px); display: flex; flex-direction: column; background: #fff; border: 1px solid #e6dfd5; border-radius: 12px; box-shadow: 0 10px 30px rgba(43,38,34,.18); font: 14px 'DM Sans', system-ui, sans-serif; color: #2b2622; }
+    .ed-pop-q { margin: 10px 10px 6px; padding: 8px 10px; border: 1px solid #e6dfd5; border-radius: 8px; font: inherit; outline: none; }
+    .ed-pop-q:focus { border-color: #8a5a3b; }
+    .ed-pop-lista { overflow: auto; padding: 0 6px; flex: 1; }
+    .ed-pop-tit { padding: 8px 8px 4px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: #7a7068; }
+    .ed-pop-fila { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 8px; }
+    .ed-pop-fila:hover { background: #f6f3ee; }
+    .ed-pop-fila label { flex: 1; display: flex; align-items: center; gap: 8px; padding: 5px 4px; cursor: pointer; min-width: 0; }
+    .ed-pop-fila label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ed-pop-fila.apagada span { color: #7a7068; }
+    .ed-pop-ed, .ed-pop-act { border: 0; background: none; cursor: pointer; color: #7a7068; border-radius: 6px; padding: 3px 7px; font: inherit; }
+    .ed-pop-ed:hover, .ed-pop-act:hover { background: #efe9e1; color: #2b2622; }
+    .ed-pop-vacio { padding: 12px; color: #7a7068; }
+    .ed-pop-pie { border-top: 1px solid #eee6da; padding: 6px; }
+    .ed-pop-nuevo { width: 100%; text-align: left; border: 0; background: none; cursor: pointer; padding: 8px 10px; border-radius: 8px; font: inherit; font-weight: 600; color: #8a5a3b; }
+    .ed-pop-nuevo:hover { background: #f6f3ee; }`;
   document.head.appendChild(st);
 
   // ── El cajón ────────────────────────────────────────────
@@ -156,7 +172,7 @@
     if (fila && !fila.querySelector('.ed-mas')) {
       const th = document.createElement('th');
       th.className = 'ed-mas-th';
-      th.innerHTML = '<button type="button" class="ed-mas" data-ed="campo-nuevo" title="Crear un campo personalizado">⊕</button>';
+      th.innerHTML = '<button type="button" class="ed-mas" data-ed="campos-lista" title="Campos: mostrar, editar o crear">⊕</button>';
       fila.appendChild(th);
     }
     // botones en la barra
@@ -181,10 +197,75 @@
       abrir({ tab: 'estados', aplica: panel && panel.querySelector('.fi-tipo').textContent === 'OP' ? 'op' : 'proyecto' });
     }
     else if (t === 'campo') abrir({ campo: b.dataset.k });            // clic en el nombre de un campo
+    else if (t === 'campos-lista') listaCampos(b);                    // ⊕ del encabezado
     else if (t === 'campo-nuevo' || t === 'campos') abrir({ nuevo: 'campo' });
     else if (t === 'personas') abrir({ tab: 'personas' });
     else if (t === 'mas') abrir({ tab: 'mas' });
   }, true);
+
+  // ⊕ del encabezado (como en ClickUp): lista de los campos con casilla para mostrar/ocultar la columna,
+  // lápiz para editarlos, los desactivados para volver a activarlos, y "Crear campo nuevo".
+  let pop = null, popFuera = null;
+  function cerrarLista() {
+    if (pop) { pop.remove(); pop = null; }
+    if (popFuera) { document.removeEventListener('mousedown', popFuera, true); document.removeEventListener('keydown', popFuera, true); popFuera = null; }
+  }
+  async function listaCampos(ancla) {
+    if (pop) { cerrarLista(); return; }
+    const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    const cols = (typeof PV_COLUMNAS !== 'undefined' ? PV_COLUMNAS : []).filter(c => V.campos.has(c.k));
+    let apagados = [], q = '';
+    pop = document.createElement('div');
+    pop.className = 'ed-pop';
+    pop.innerHTML = '<input type="search" class="ed-pop-q" placeholder="Buscar un campo…"><div class="ed-pop-lista"></div>'
+      + '<div class="ed-pop-pie"><button type="button" class="ed-pop-nuevo">＋ Crear campo nuevo</button></div>';
+    document.body.appendChild(pop);
+    const r = ancla.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(r.right - pop.offsetWidth, innerWidth - pop.offsetWidth - 8)) + 'px';
+    pop.style.top = Math.max(8, Math.min(r.bottom + 6, innerHeight - pop.offsetHeight - 8)) + 'px';
+    const lista = pop.querySelector('.ed-pop-lista');
+    const pintar = () => {
+      const f = q.trim().toLowerCase(), ok = t => !f || String(t).toLowerCase().includes(f);
+      const a = cols.filter(c => ok(c.t)).map(c =>
+        '<div class="ed-pop-fila"><label><input type="checkbox" data-col="' + esc(c.k) + '"' + (V.ui.ocultas.has(c.k) ? '' : ' checked') + '><span>' + esc(c.t) + '</span></label>'
+        + '<button type="button" class="ed-pop-ed" data-k="' + esc(c.k) + '" title="Editar este campo">✎</button></div>').join('');
+      const b = apagados.filter(c => ok(c.nombre)).map(c =>
+        '<div class="ed-pop-fila apagada"><label><span>' + esc(c.nombre) + '</span></label>'
+        + '<button type="button" class="ed-pop-act" data-k="' + esc(c.clave) + '" title="Volver a activar este campo">Activar</button></div>').join('');
+      lista.innerHTML = (a || (b ? '' : '<div class="ed-pop-vacio">Ningún campo</div>')) + (b ? '<div class="ed-pop-tit">Desactivados</div>' + b : '');
+    };
+    pintar();
+    pop.querySelector('.ed-pop-q').addEventListener('input', e => { q = e.target.value; pintar(); });
+    pop.querySelector('.ed-pop-q').focus();
+    lista.addEventListener('change', e => {
+      const k = e.target.dataset && e.target.dataset.col;
+      if (!k) return;
+      if (e.target.checked) V.ui.ocultas.delete(k); else V.ui.ocultas.add(k);
+      V._guardarUI(); V.dibujar();
+    });
+    lista.addEventListener('click', async e => {
+      const ed = e.target.closest('.ed-pop-ed'), act = e.target.closest('.ed-pop-act');
+      if (ed) { cerrarLista(); abrir({ campo: ed.dataset.k }); }
+      else if (act) {
+        const x = await V.sb.from('campos').update({ activo: true }).eq('clave', act.dataset.k);
+        if (x.error) { if (V.ed) V.ed.aviso(x.error.message, true); return; }
+        cerrarLista();
+        if (V.ed) V.ed.aviso('Campo activado');
+        refrescar();
+      }
+    });
+    pop.querySelector('.ed-pop-nuevo').addEventListener('click', () => { cerrarLista(); abrir({ nuevo: 'campo' }); });
+    popFuera = e => {
+      if (e.type === 'keydown') { if (e.key === 'Escape') { e.stopPropagation(); cerrarLista(); } return; }
+      if (pop && !pop.contains(e.target) && !(e.target.closest && e.target.closest('.ed-mas'))) cerrarLista();
+    };
+    setTimeout(() => { if (popFuera) { document.addEventListener('mousedown', popFuera, true); document.addEventListener('keydown', popFuera, true); } }, 0);
+    // los desactivados se leen aparte (la tabla no los trae)
+    try {
+      const d = await V.sb.from('campos').select('clave,nombre').eq('activo', false).order('nombre');
+      if (!d.error && pop) { apagados = d.data || []; pintar(); }
+    } catch (_) { /* sin la lista de desactivados */ }
+  }
 
   // Clic en el nombre de una columna de campo personalizado: menú para ordenar, editar el campo u ocultar la columna
   document.addEventListener('click', e => {
