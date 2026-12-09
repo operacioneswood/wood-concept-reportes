@@ -18,7 +18,9 @@ const PV_CONFIG = {
   supabaseUrl: 'https://uldbmnvstmeukkqdunnz.supabase.co',
   supabaseKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVsZGJtbnZzdG1ldWtrcWR1bm56Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE4NzY2MDEsImV4cCI6MjA5NzQ1MjYwMX0.SvaLILKDyO-c9Hl4OQktBjQYysvMkK9wRsh-JxiNPmo',
   portalUrl:   'https://wood-concept-bitacoras.vercel.app',
-  bitacora:    'diseno',
+  bitacora:    window.PV_BITACORA || 'diseno',           // ventas.html pone 'ventas' antes de cargar este archivo
+  nombreBitacora: window.PV_NOMBRE || 'Diseño',
+  sufijo:      (window.PV_BITACORA && window.PV_BITACORA !== 'diseno') ? '-' + window.PV_BITACORA : '',   // para no mezclar lo guardado en el navegador entre bitácoras
   zona:        'America/Panama',
   refrescarMs: 5 * 60 * 1000,
 };
@@ -205,7 +207,7 @@ const VistaProyectos = {
       nivel = ub ? ub.nivel : null;
     }
     if (!nivel) {
-      this.raiz.innerHTML = this._sinAcceso(`<strong>${this._esc(yo.email)}</strong> no tiene acceso a la bitácora de Diseño. Pídele acceso a un administrador del portal.`);
+      this.raiz.innerHTML = this._sinAcceso(`<strong>${this._esc(yo.email)}</strong> no tiene acceso a la bitácora de ${PV_CONFIG.nombreBitacora}. Pídele acceso a un administrador del portal.`);
       return false;
     }
     this.yo = yo;
@@ -261,22 +263,22 @@ const VistaProyectos = {
 
   _leerUI() {
     let u = {};
-    try { u = JSON.parse(localStorage.getItem('pv-ui') || '{}'); } catch (e) { u = {}; }
+    try { u = JSON.parse(localStorage.getItem('pv-ui' + PV_CONFIG.sufijo) || '{}'); } catch (e) { u = {}; }
     return {
       buscar:    '',
       yo:        !!u.yo,
       cerrados:  !!u.cerrados,
-      orden:     u.orden || { k: 'nombre', dir: 1 },
+      orden:     u.orden || window.PV_ORDEN_INICIAL || { k: 'nombre', dir: 1 },
       grupos:    u.grupos || { 'proyecto terminado': true },   // true = contraído
       abiertos:  new Set(u.abiertos || []),                    // proyectos abiertos
       filtros:   Array.isArray(u.filtros) ? u.filtros : [],               // filtros del panel (filtros.js)
-      ocultas:   new Set(u.ocultas || []),                     // columnas ocultas
+      ocultas:   new Set(u.ocultas || window.PV_OCULTAS_INICIAL || []),   // columnas ocultas (ventas.html deja solo las suyas la primera vez)
     };
   },
 
   _guardarUI() {
     const u = this.ui;
-    localStorage.setItem('pv-ui', JSON.stringify({
+    localStorage.setItem('pv-ui' + PV_CONFIG.sufijo, JSON.stringify({
       yo: u.yo, cerrados: u.cerrados, orden: u.orden, grupos: u.grupos,
       abiertos: [...u.abiertos].slice(-300), ocultas: [...u.ocultas],
       filtros: (u.filtros || []).filter(f => f && f.campo),
