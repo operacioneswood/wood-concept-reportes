@@ -105,12 +105,14 @@
     td.innerHTML = '<input class="pv-ed-in" type="' + (num ? 'number' : 'text') + '">';
     const i = td.querySelector('input');
     i.value = actual == null ? '' : actual;
-    let cancelado = false;
+    let cancelado = false, hecho = false;
     i.addEventListener('keydown', e => {
       if (e.key === 'Enter') { e.preventDefault(); i.blur(); }
       else if (e.key === 'Escape') { cancelado = true; i.blur(); }
     });
     i.addEventListener('blur', () => {
+      if (hecho) return;                           // al redibujar la tabla el campo vuelve a avisar: solo cuenta la primera vez
+      hecho = true;
       if (cancelado) { V.dibujar(); return; }
       const nuevo = i.value === '' ? null : (num ? Number(i.value) : i.value);
       if (nuevo === (actual == null ? null : actual)) { V.dibujar(); return; }
