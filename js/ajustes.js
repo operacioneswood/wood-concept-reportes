@@ -11,7 +11,7 @@
 // Necesita proyectos.js (y vistas.js) cargados antes.
 // ─────────────────────────────────────────────────────────────
 (function () {
-  const V = window.VistaProyectos;
+  const V = typeof VistaProyectos !== 'undefined' ? VistaProyectos : null;   // es una const global, no está en window
   if (!V || typeof V.cargar !== 'function') return;
 
   // tipo de campo (portal) → tipo de columna (Proyectos)
