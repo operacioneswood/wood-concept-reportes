@@ -17,7 +17,7 @@
   if (!V || typeof V.dibujar !== 'function') return;
 
   const PORTAL_URL = 'https://wood-concept-bitacoras.vercel.app';
-  const VERSION = '2';                                  // súbelo si cambias admin.js o admin.css para saltarse la caché
+  const VERSION = '3';                                  // súbelo si cambias admin.js o admin.css para saltarse la caché
 
   let host = null, raiz = null, cargando = null, esperaCambio;
 
