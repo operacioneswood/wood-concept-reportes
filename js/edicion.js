@@ -17,7 +17,7 @@
   if (!V || typeof V.dibujar !== 'function') return;
 
   const PORTAL_URL = 'https://wood-concept-bitacoras.vercel.app';
-  const VERSION = '1';                                  // súbelo si cambias admin.js o admin.css para saltarse la caché
+  const VERSION = '2';                                  // súbelo si cambias admin.js o admin.css para saltarse la caché
 
   let host = null, raiz = null, cargando = null, esperaCambio;
 
@@ -31,7 +31,10 @@
     .pv-fila-grupo:hover .ed-lapiz, th:hover .ed-lapiz, .fi-props .ed-lapiz, .fi-sec-t .ed-lapiz, .ed-lapiz:focus { opacity: 1; }
     @media (hover: none) { .ed-lapiz { opacity: .6; } }
     .ed-barra { display: inline-flex; gap: 6px; margin-left: 4px; }
-    .ed-lapiz-txt { opacity: 1; font: 500 12px 'DM Sans', sans-serif; margin-left: 8px; }`;
+    .ed-lapiz-txt { opacity: 1; font: 500 12px 'DM Sans', sans-serif; margin-left: 8px; }
+    .ed-mas-th { position: sticky; right: 0; min-width: 46px; text-align: center; background: #faf7f2; }
+    .ed-mas { border: 1px solid #d8cfc2; background: #fff; border-radius: 50%; width: 24px; height: 24px; cursor: pointer; color: #7a7068; line-height: 1; font-size: 16px; padding: 0; }
+    .ed-mas:hover { background: #efe9e1; color: #2b2622; }`;
   document.head.appendChild(st);
 
   // ── El cajón ────────────────────────────────────────────
@@ -84,7 +87,7 @@
     if (window.PortalAjustes) return Promise.resolve();
     if (cargando) return cargando;
     cargando = new Promise((ok, mal) => {
-      window.__PORTAL_EMB = { raiz, sb: V.sb, yo: V.yo, alCambiar, listo: ok };
+      window.__PORTAL_EMB = { raiz, sb: V.sb, yo: V.yo, alCambiar, cerrar, listo: ok };
       const s = document.createElement('script');
       s.src = PORTAL_URL + '/js/admin.js?v=' + VERSION;
       s.onerror = () => { cargando = null; mal(new Error('No se pudo cargar el editor. Revisa el internet.')); };
@@ -148,18 +151,20 @@
       if (g.parentNode.querySelector('.ed-lapiz')) continue;
       g.after(lapiz('estados', 'Editar los estados (nombre, color, orden…)'));
     }
-    // junto a cada columna de campo personalizado
-    for (const th of V.raiz.querySelectorAll('th .pv-th[data-orden]')) {
-      if (!V.campos.has(th.dataset.orden) || th.parentNode.querySelector('.ed-lapiz')) continue;
-      th.after(lapiz('campos', 'Editar este campo personalizado'));
+    // al final de los encabezados: ⊕ para crear un campo nuevo (como en ClickUp)
+    const fila = V.raiz.querySelector('.pv-tabla thead tr');
+    if (fila && !fila.querySelector('.ed-mas')) {
+      const th = document.createElement('th');
+      th.className = 'ed-mas-th';
+      th.innerHTML = '<button type="button" class="ed-mas" data-ed="campo-nuevo" title="Crear un campo personalizado">⊕</button>';
+      fila.appendChild(th);
     }
     // botones en la barra
     const barra = V.raiz.querySelector('.pv-barra');
     if (barra && !barra.querySelector('.ed-barra')) {
       const c = document.createElement('span');
       c.className = 'ed-barra';
-      c.innerHTML = '<button class="pv-btn-sec" data-ed="campo-nuevo" title="Crear un campo personalizado">＋ Campo</button>'
-        + '<button class="pv-btn-sec" data-ed="personas" title="Personas y permisos">👥 Personas</button>'
+      c.innerHTML = '<button class="pv-btn-sec" data-ed="personas" title="Personas y permisos">👥 Personas</button>'
         + '<button class="pv-btn-sec" data-ed="mas" title="Colores, feriados, plazos y más">⚙ Ajustes</button>';
       const r = barra.querySelector('#pv-recargar');
       if (r) r.before(c); else barra.appendChild(c);
@@ -175,10 +180,29 @@
       const panel = b.closest('.fi-panel');                       // desde la ficha: los estados del tipo que se está viendo
       abrir({ tab: 'estados', aplica: panel && panel.querySelector('.fi-tipo').textContent === 'OP' ? 'op' : 'proyecto' });
     }
-    else if (t === 'campos') abrir({ tab: 'campos' });
-    else if (t === 'campo-nuevo') abrir({ tab: 'campos', nuevo: 'campo' });
+    else if (t === 'campo') abrir({ campo: b.dataset.k });            // clic en el nombre de un campo
+    else if (t === 'campo-nuevo' || t === 'campos') abrir({ nuevo: 'campo' });
     else if (t === 'personas') abrir({ tab: 'personas' });
     else if (t === 'mas') abrir({ tab: 'mas' });
+  }, true);
+
+  // Clic en el nombre de una columna de campo personalizado: menú para ordenar, editar el campo u ocultar la columna
+  document.addEventListener('click', e => {
+    const th = e.target.closest && e.target.closest('th .pv-th[data-orden]');
+    if (!th || !esAdmin() || !V.ed || !V.raiz || !V.raiz.contains(th)) return;
+    const k = th.dataset.orden;
+    if (!V.campos.has(k)) return;                                     // las columnas fijas siguen ordenando con un clic
+    e.preventDefault(); e.stopPropagation();
+    V.ed.menu(th, [
+      { v: 'asc', h: '▲ Ordenar de menor a mayor' },
+      { v: 'desc', h: '▼ Ordenar de mayor a menor' },
+      { v: 'editar', h: '✎ Editar este campo…' },
+      { v: 'ocultar', h: '🙈 Ocultar columna' },
+    ], v => {
+      if (v === 'asc' || v === 'desc') { V.ui.orden = { k, dir: v === 'asc' ? 1 : -1 }; V._guardarUI(); V.dibujar(); }
+      else if (v === 'editar') abrir({ campo: k });
+      else if (v === 'ocultar') { V.ui.ocultas.add(k); V._guardarUI(); V.dibujar(); }
+    });
   }, true);
 
   const dibujarOriginal = V.dibujar;
