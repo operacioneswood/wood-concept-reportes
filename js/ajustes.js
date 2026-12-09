@@ -16,7 +16,7 @@
 
   // tipo de campo (portal) → tipo de columna (Proyectos)
   const TM = { fecha: 'fecha', numero: 'numero', texto: 'texto', texto_largo: 'texto', desplegable: 'desplegable', adjunto: 'adjunto', emoji: 'numero' };   // la casilla aún no tiene columna
-  const VISTOS = 'pv-campos-vistos';
+  const VISTOS = 'pv-campos-vistos' + PV_CONFIG.sufijo;
 
   const leerVistos = () => {
     try { return new Set(JSON.parse(localStorage.getItem(VISTOS) || '[]')); } catch (e) { return new Set(); }
