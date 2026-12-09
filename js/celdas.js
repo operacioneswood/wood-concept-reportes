@@ -131,7 +131,8 @@
         const r = await V.sb.from('estados').select('clave,nombre,color,orden').eq('aplica', it.tipo).eq('activo', true).order('orden');
         if (r.error) { ED.aviso(r.error.message, true); return; }
         ED.menu(td, r.data.map(x => ({ v: x.clave, h: '<span class="pv-pill" style="background:' + V._esc(x.color) + '">' + V._esc(x.nombre) + '</span>' })),
-          v => { if (v !== it.estado) guardarItem(it, { estado: v }); });
+          v => { if (v !== it.estado) guardarItem(it, { estado: v }); },
+          ED.pie('＋ Agregar / editar estados', { tab: 'estados', aplica: it.tipo }));
         return;
       }
       case 'prioridad': {
@@ -163,7 +164,8 @@
         return;
       case 'desplegable':
         ED.menu(td, [{ v: '', h: 'Vacío' }].concat((campo.opciones || []).map(o => ({ v: o.id, h: '<span class="pv-pill pv-pill-suave" style="background:' + V._esc(o.color || '#e5e7eb') + '">' + V._esc(o.nombre) + '</span>' }))),
-          v => { if ((v || null) !== (actual == null ? null : actual)) guardarValor(it, campo.clave, v || null); });
+          v => { if ((v || null) !== (actual == null ? null : actual)) guardarValor(it, campo.clave, v || null); },
+          ED.pie('＋ Agregar / editar opciones', { campo: campo.clave }));
         return;
     }
   }
