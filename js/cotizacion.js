@@ -172,6 +172,7 @@
     if (!m) return '';
     let d = m[1];
     if (/^(gmail|hotmail|outlook|yahoo|icloud|live|msn|me|protonmail|cwpanama|cableonda)$/.test(d)) return '';
+    if (!/(arq|studio|estudio|design|diseno)/.test(d)) return '';           // solo si el correo es de una firma de arquitectos
     d = d.replace(/(arquitectos|arquitecto|arquitectura|arquitect|arq|asociados|studio|estudio|design|diseno|group)$/, '').replace(/^[-.]+|[-.]+$/g, '');
     return d ? d.charAt(0).toUpperCase() + d.slice(1) : '';
   }
@@ -201,7 +202,7 @@
     if (!numero && nombreArchivo) { const m = String(nombreArchivo).match(/^\s*(\d{4,})/); if (m) numero = m[1]; }
 
     // Ítems
-    const items = paginas.flatMap(itemsDePagina).map(it => ({ ...it, nombre: nombreOP(it.titulo), acabado: acabadoDe(it.desc) }));
+    const items = paginas.flatMap(itemsDePagina);
 
     // Totales de la cotización (para comprobar que la suma cuadra)
     const tot = {};
@@ -214,29 +215,130 @@
     let entrega = '';
     for (const l of todas) { const m = l.txt.match(/TIEMPO DE ENT\w*\s*:?\s*(.*)$/i); if (m && m[1]) { entrega = m[1].trim(); break; } }   // (la plantilla dice "ENTEGA")
 
+    return resultado({ cab, numero, items, tot, entrega, paginas: paginas.length, fuente: 'pdf' });
+  }
+
+  // Lo que sale de leer una cotización, venga de PDF o de Excel
+  function resultado(o) {
+    const cab = o.cab, tot = o.tot;
+    const items = o.items.map((it, i) => Object.assign({}, it, { pos: i + 1, nombre: nombreOP(it.titulo), acabado: acabadoDe(it.desc) }));
     const suma = items.reduce((s, i) => s + (i.total || 0), 0);
     const avisos = [];
-    if (!numero) avisos.push('No encontré el número de la cotización.');
+    if (!o.numero) avisos.push('No encontré el número de la cotización.');
     if (!items.length) avisos.push('No pude encontrar los ítems de la cotización: agrégalos a mano.');
     if (items.some(i => i.total == null)) avisos.push('A algún ítem no le encontré el precio: escríbelo para calcular su nivel.');
     if (items.length && tot.subtotal != null && Math.abs(suma - tot.subtotal) > 1) {
       avisos.push('La suma de los ítems (' + suma.toLocaleString('en-US') + ') no coincide con el subtotal de la cotización (' + tot.subtotal.toLocaleString('en-US') + '): revisa los montos.');
     }
     return {
-      numero,
+      numero: o.numero,
       fecha: fechaDe(cab.fecha),
       cliente: (cab.cliente || '').trim(),
       direccion: (cab.dirección || '').trim(),
       email: (cab['e-mail'] || '').trim(),
       telefono: (cab.teléfono || '').trim(),
       vencimiento: (cab.vencimiento || '').trim(),
-      entrega,
+      entrega: o.entrega,
       arquitecto: arquitectoDe(cab['e-mail']),
-      items, totales: tot, suma, avisos, paginas: paginas.length,
+      items, totales: tot, suma, avisos, paginas: o.paginas, fuente: o.fuente,
     };
   }
 
-  window.WCCotizacion = { leerPDF, nivelPorMonto, acabadoDe, arquitectoDe, fechaDe, RANGOS_BASE };
+  // ── Leer el Excel de la cotización (hojas A, B, C… = las páginas; la hoja APU, que trae costos, no se lee) ──
+
+  const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+  let xlsxP = null;
+  function cargarXlsx() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    if (xlsxP) return xlsxP;
+    xlsxP = new Promise((ok, mal) => {
+      const s = document.createElement('script');
+      s.src = XLSX_URL;
+      s.onload = () => ok(window.XLSX);
+      s.onerror = () => { xlsxP = null; mal(new Error('No se pudo cargar el lector de Excel. Revisa el internet.')); };
+      document.head.appendChild(s);
+    });
+    return xlsxP;
+  }
+
+  async function leerExcel(buffer, nombreArchivo) {
+    const X = await cargarXlsx();
+    const wb = X.read(new Uint8Array(buffer), { type: 'array' });
+    const txt = x => String(x.v).replace(/\s+/g, ' ').trim();
+    const hojas = [];
+    for (const nombre of wb.SheetNames) {
+      const ws = wb.Sheets[nombre], mapa = new Map();
+      for (const k of Object.keys(ws)) {
+        if (k[0] === '!') continue;
+        const c = ws[k];
+        if (c == null || c.v === undefined || c.v === null || String(c.v).trim() === '') continue;
+        const a = X.utils.decode_cell(k);
+        if (!mapa.has(a.r)) mapa.set(a.r, []);
+        mapa.get(a.r).push({ c: a.c, v: c.v, t: typeof c.v === 'number' ? 'n' : 's' });
+      }
+      const filas = [...mapa.entries()].sort((p, q) => p[0] - q[0]).map(([r, cs]) => ({ r, cs: cs.sort((p, q) => p.c - q.c) }));
+      if (filas.some(f => f.cs.some(x => x.t === 's' && /^COTIZACI[OÓ]N$/i.test(txt(x))))) hojas.push({ nombre, filas });
+    }
+    if (!hojas.length) throw new Error('No encontré hojas de cotización en este Excel.');
+
+    // Encabezado (primera hoja): cada etiqueta trae su valor en la celda de al lado
+    const cab = {};
+    const reL = /^(cliente|nit o c\.c\.|dirección|e-mail|teléfono|fecha|ciudad|vencimiento)\s*:?\s*$/i;
+    for (const f of hojas[0].filas) {
+      f.cs.forEach((x, i) => {
+        if (x.t !== 's') return;
+        const m = txt(x).match(reL);
+        if (!m) return;
+        const sig = f.cs[i + 1];
+        const k = m[1].toLowerCase();
+        if (!(k in cab)) cab[k] = sig && !reL.test(txt(sig)) ? txt(sig) : '';
+      });
+    }
+    let numero = null;
+    for (const h of hojas) {
+      for (const f of h.filas) for (const x of f.cs) { if (!numero && x.t === 's') { const m = txt(x).match(/N\s*[°º]\s*(\d{4,})/); if (m) numero = m[1]; } }
+    }
+    if (!numero && nombreArchivo) { const m = String(nombreArchivo).match(/^\s*(\d{4,})/); if (m) numero = m[1]; }
+
+    // Ítems: la descripción empieza con "TÍTULO |"; el precio unitario y el total van en las celdas siguientes
+    const items = [];
+    hojas.forEach((h, hi) => {
+      for (const f of h.filas) {
+        const d = f.cs.find(x => x.t === 's' && x.c <= 3 && tituloDe(txt(x)));
+        if (!d) continue;
+        const t = txt(d), nums = f.cs.filter(x => x.t === 'n' && x.c > d.c), cant = f.cs.find(x => x.t === 'n' && x.c < d.c);
+        items.push({
+          titulo: tituloDe(t), desc: t.slice(t.indexOf('|') + 1).trim(),
+          unit: nums.length ? nums[0].v : null, total: nums.length ? (nums[1] ? nums[1].v : nums[0].v) : null,
+          cantidad: cant ? cant.v : 1, pagina: hi + 1,
+        });
+      }
+    });
+
+    // Totales y tiempo de entrega
+    const tot = {};
+    const reT = { subtotal: /^SUBTOTAL$/i, descuento: /^DESCUENTO$/i, itbms: /^ITBMS$/i, total: /^TOTAL$/i };
+    let entrega = '';
+    for (const h of hojas) {
+      for (const f of h.filas) {
+        f.cs.forEach((x, i) => {
+          if (x.t !== 's') return;
+          const s = txt(x);
+          for (const k in reT) { if (reT[k].test(s)) { const n = f.cs.slice(i + 1).find(y => y.t === 'n'); if (n) tot[k] = n.v; } }
+          if (!entrega && /^TIEMPO DE ENT/i.test(s)) { const n = f.cs.slice(i + 1).find(y => y.t === 's'); if (n) entrega = txt(n); }
+        });
+      }
+    }
+    return resultado({ cab, numero, items, tot, entrega, paginas: hojas.length, fuente: 'excel' });
+  }
+
+  // PDF o Excel
+  async function leerArchivo(f) {
+    const buf = await f.arrayBuffer();
+    return /\.xls[xm]?$/i.test(f.name) ? leerExcel(buf, f.name) : leerPDF(buf, f.name);
+  }
+
+  window.WCCotizacion = { leerPDF, leerExcel, leerArchivo, nivelPorMonto, acabadoDe, arquitectoDe, fechaDe, RANGOS_BASE };
 
   // ─────────────────────────────────────────────────────────────
   // La pantalla (solo en la bitácora de Ventas)
@@ -247,7 +349,7 @@
   const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const usd = n => (n == null || n === '' || isNaN(n)) ? '' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
   const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
-  const baseNombre = s => norm(String(s || '').split('/')[0]);
+  const baseNombre = s => norm(String(s || '').split('/')[0]).replace(/^familia /, '');     // "FAMILIA X" y "X" son el mismo cliente
   const slugArchivo = n => {
     const i = n.lastIndexOf('.');
     const base = i > 0 ? n.slice(0, i) : n, ext = i > 0 ? n.slice(i).toLowerCase().replace(/[^a-z0-9.]/g, '') : '';
@@ -306,6 +408,7 @@
     '.cz-tabla td { padding: 4px 6px; border-top: 1px solid #f0eae0; vertical-align: middle; }',
     '.cz-tabla tr.off td { opacity: .45; }',
     '.cz-noop { white-space: nowrap; color: var(--muted, #7a7068); font-variant-numeric: tabular-nums; }',
+    '.cz-tabla .cz-sfx { width: 54px; display: inline-block; } .cz-cant { color: var(--muted, #7a7068); white-space: nowrap; text-align: right; }',
     '.cz-tabla .cz-num { width: 92px; } .cz-tabla .cz-niv { width: 70px; }',
     '.cz-warn { color: #b54708; cursor: help; margin-left: 4px; }',
     '.cz-x { border: 0; background: none; cursor: pointer; color: var(--muted, #7a7068); padding: 2px 6px; border-radius: 6px; } .cz-x:hover { background: #efe9e1; }',
@@ -370,20 +473,20 @@
   function pintarArchivo(msg, err) {
     S.paso = 'archivo';
     caja().innerHTML = '<h3>Nueva cotización</h3><div class="cz-cuerpo">'
-      + '<label class="cz-drop"><input type="file" id="cz-file" accept="application/pdf,.pdf" hidden>'
-      + '<b>Arrastra aquí el PDF de la cotización</b><span>o haz clic para elegirlo</span></label>'
+      + '<label class="cz-drop"><input type="file" id="cz-file" accept="application/pdf,.pdf,.xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>'
+      + '<b>Arrastra aquí la cotización (PDF o Excel)</b><span>o haz clic para elegirla</span></label>'
       + (msg ? '<p class="cz-msg' + (err ? ' err' : '') + '">' + esc(msg) + '</p>' : '')
-      + '<p class="cz-ayuda">Leo el PDF en tu computadora y saco el cliente, el número, la fecha y cada ítem con su precio. Antes de crear nada tú lo revisas y lo corriges.</p>'
+      + '<p class="cz-ayuda">Leo el archivo en tu computadora y saco el cliente, el número, la fecha y cada ítem con su precio. Antes de crear nada tú lo revisas y lo corriges.</p>'
       + '<p class="cz-ayuda"><a href="#" data-cz="manual">Prefiero llenarlo a mano</a></p></div>'
       + '<div class="pv-modal-pie"><button class="pv-btn-sec" data-cz="cerrar">Cancelar</button></div>';
   }
 
   async function leer(f) {
-    if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') { pintarArchivo('Ese archivo no es un PDF.', true); return; }
-    if (f.size > 25 * 1024 * 1024) { pintarArchivo('El PDF pesa más de 25 MB.', true); return; }
+    if (!/\.(pdf|xls|xlsx|xlsm)$/i.test(f.name) && f.type !== 'application/pdf') { pintarArchivo('Ese archivo no es un PDF ni un Excel.', true); return; }
+    if (f.size > 30 * 1024 * 1024) { pintarArchivo('El archivo pesa más de 30 MB.', true); return; }
     caja().querySelector('.cz-cuerpo').innerHTML = '<p class="cz-leyendo">Leyendo la cotización…</p>';
     try {
-      armar(await leerPDF(await f.arrayBuffer(), f.name), f);
+      armar(await leerArchivo(f), f);
     } catch (e) {
       console.warn('cotizacion:', e);
       pintarArchivo((e && e.message) || String(e), true);
@@ -394,14 +497,18 @@
 
   function armar(d, f) {
     const p = {
-      cliente: String(d ? d.cliente : '').replace(/^FAMILIA\s+/i, '').trim().toUpperCase(),
+      cliente: String(d ? d.cliente : '').trim().toUpperCase(),
       numero: d && d.numero ? d.numero : '', arq: d ? d.arquitecto : '', ubic: d ? d.direccion : '',
       cierre: d && d.fecha ? d.fecha : '', entrega: '', prioridad: '', coment: '', nombre: '', nombreManual: false,
     };
     p.nombre = compNombre(p);
-    S.arch = f || null; S.paginas = d ? d.paginas : 0; S.datos = d; S.p = p;
-    S.ops = d ? d.items.map(i => ({ inc: true, nombre: i.nombre, monto: i.total == null ? '' : i.total, nivel: nivelCalc(i.total), nivelManual: false, acabado: i.acabado || '' }))
-              : [{ inc: true, nombre: '', monto: '', nivel: '', nivelManual: false, acabado: '', manual: true }];
+    // El Excel no se guarda en el proyecto (trae la hoja APU con los costos): solo se lee. El PDF sí se guarda.
+    S.excel = !!(d && d.fuente === 'excel');
+    S.fuente = f ? f.name : null;
+    S.arch = f && !S.excel ? f : null; S.paginas = d ? d.paginas : 0; S.datos = d; S.p = p;
+    // El N.º de OP sigue la posición del ítem en la cotización (25294-01, -02…); se puede cambiar
+    S.ops = d ? d.items.map(i => ({ inc: true, sfx: String(i.pos).padStart(2, '0'), cant: i.cantidad || 1, nombre: i.nombre, monto: i.total == null ? '' : i.total, nivel: nivelCalc(i.total), nivelManual: false, acabado: i.acabado || '' }))
+              : [{ inc: true, sfx: '01', cant: 1, nombre: '', monto: '', nivel: '', nivelManual: false, acabado: '', manual: true }];
     pintarForm();
     buscar();
   }
@@ -413,8 +520,9 @@
   function filaOP(o, i) {
     return '<tr data-i="' + i + '"' + (o.inc ? '' : ' class="off"') + '>'
       + '<td><input type="checkbox" data-f="inc"' + (o.inc ? ' checked' : '') + ' title="Crear esta OP"></td>'
-      + '<td class="cz-noop"></td>'
+      + '<td class="cz-noop"><span class="cz-pre"></span><input class="pf-in cz-sfx" type="text" data-f="sfx" value="' + esc(o.sfx) + '" maxlength="4" autocomplete="off" title="Número de la OP dentro de la cotización"></td>'
       + '<td><input class="pf-in" type="text" data-f="nombre" value="' + esc(o.nombre) + '" autocomplete="off"></td>'
+      + '<td class="cz-cant" title="Cantidad en la cotización">' + (o.cant > 1 ? '×' + esc(o.cant) : '') + '</td>'
       + '<td><input class="pf-in cz-num" type="number" min="0" step="any" data-f="monto" value="' + esc(o.monto) + '"></td>'
       + '<td><input class="pf-in cz-niv" type="number" min="0" step="0.5" data-f="nivel" value="' + esc(o.nivel) + '" title="Sale de la tabla de rangos; puedes cambiarlo"><span class="cz-warn" hidden title="Pasa del tope de la tabla de rangos: se puso el nivel más alto">⚠</span></td>'
       + '<td><input class="pf-in" type="text" data-f="acabado" value="' + esc(o.acabado) + '" autocomplete="off"></td>'
@@ -427,8 +535,10 @@
     const avisos = (d && d.avisos || []).map(a => '<div class="cz-aviso">⚠ ' + esc(a) + '</div>').join('');
     caja().innerHTML = '<h3>Nueva cotización</h3><div class="cz-cuerpo">'
       + (!oficial ? '<div class="cz-prueba">Modo prueba (solo administradores): ClickUp sigue siendo el sistema oficial, así que lo que crees aquí no llega a ClickUp ni a Planta. Úsalo para probar, o bórralo después.</div>' : '')
-      + '<span class="cz-chip">' + (S.arch ? '📄 ' + esc(S.arch.name) + (S.paginas ? ' · ' + S.paginas + ' pág.' : '') : 'Sin PDF · llenado a mano') + '</span>'
-      + (S.arch ? '' : '<label class="cz-chip" style="cursor:pointer">＋ Adjuntar el PDF<input type="file" id="cz-file-adj" accept="application/pdf,.pdf" hidden></label>')
+      + '<span class="cz-chip">' + (S.fuente ? (S.excel ? '📊 ' : '📄 ') + esc(S.fuente) + (S.paginas ? (S.excel ? ' · ' + S.paginas + ' hoja' + (S.paginas === 1 ? '' : 's') : ' · ' + S.paginas + ' pág.') : '') : 'Sin archivo · llenado a mano') + '</span>'
+      + (S.excel && S.arch ? '<span class="cz-chip">📎 Se guardará el PDF: ' + esc(S.arch.name) + '</span>' : '')
+      + (S.arch ? '' : '<label class="cz-chip" style="cursor:pointer">＋ Adjuntar el PDF para guardarlo en el proyecto<input type="file" id="cz-file-adj" accept="application/pdf,.pdf" hidden></label>')
+      + (S.excel ? '<div class="cz-prueba" style="margin-top:0">El Excel solo se lee: no se guarda en el proyecto porque trae la hoja APU con los costos. Adjunta el PDF si quieres guardar la cotización.</div>' : '')
       + avisos
       + '<div id="cz-destino"></div>'
       + '<div class="cz-sec">Proyecto</div><div class="cz-grid" id="cz-proy">'
@@ -443,7 +553,7 @@
       + lab('Nombre del proyecto <small>se arma solo: CLIENTE / N.º / Arquitecto; puedes cambiarlo</small>', inp('nombre'), 'cz-3 cz-solo-nuevo')
       + '</div>'
       + '<div class="cz-sec">OPs de la cotización <small>una por ítem; el nivel sale del precio y el acabado de la descripción</small></div>'
-      + '<div class="cz-tabla-w"><table class="cz-tabla"><thead><tr><th></th><th>N.º OP</th><th>Nombre de la OP</th><th>Monto USD</th><th>Nivel</th><th>Acabado</th><th></th></tr></thead><tbody id="cz-ops">'
+      + '<div class="cz-tabla-w"><table class="cz-tabla"><thead><tr><th></th><th>N.º OP</th><th>Nombre de la OP</th><th>Cant.</th><th>Monto USD <small>(total de la línea)</small></th><th>Nivel</th><th>Acabado</th><th></th></tr></thead><tbody id="cz-ops">'
       + S.ops.map(filaOP).join('') + '</tbody></table></div>'
       + '<p style="margin:10px 0 0"><button type="button" class="pv-btn-sec" data-cz="agregar">＋ Agregar OP</button><span class="cz-resumen" id="cz-resumen"></span></p>'
       + '</div>'
@@ -457,12 +567,11 @@
   function refrescar() {
     if (!host || S.paso !== 'form') return;
     const num = String(S.p.numero || '').trim() || '?????';
-    let n = S.inicioOP;
     const filas = host.querySelectorAll('#cz-ops tr');
     S.ops.forEach((o, i) => {
       const tr = filas[i]; if (!tr) return;
       tr.classList.toggle('off', !o.inc);
-      tr.querySelector('.cz-noop').textContent = o.inc ? num + '-' + String(++n).padStart(2, '0') : '—';
+      tr.querySelector('.cz-pre').textContent = num + '-';
       tr.querySelector('.cz-warn').hidden = !(Number(o.monto) > tope());
     });
     const inc = S.ops.filter(o => o.inc), suma = inc.reduce((s, o) => s + (Number(o.monto) || 0), 0);
@@ -507,11 +616,11 @@
   }
   async function buscarYa() {
     if (!S || S.paso !== 'form') return;
-    const mi = ++buscaN, num = String(S.p.numero || '').trim(), cli = String(S.p.cliente || '').trim().replace(/[,()*%]/g, ' ').trim(), base = baseNombre(S.p.cliente);
+    const mi = ++buscaN, num = String(S.p.numero || '').trim(), cli = String(S.p.cliente || '').trim().replace(/^FAMILIA\s+/i, '').replace(/[,()*%]/g, ' ').trim(), base = baseNombre(S.p.cliente);
     S.buscando = true; pintarDestino();
     const col = 'id,nombre,estado,valores';
     const f = [];
-    if (cli.length >= 3) f.push('nombre.ilike.' + cli + '*');
+    if (cli.length >= 3) f.push('nombre.ilike.*' + cli + '*');
     if (num.length >= 4) f.push('nombre.ilike.*' + num + '*');
     try {
       const [a, b] = await Promise.all([
@@ -534,22 +643,12 @@
       S.exist = lista; S.buscando = false;
       if (!lista.length) S.dest = { modo: 'nuevo', id: null };
       else if (!S.destTocado || !lista.some(x => x.id === S.dest.id)) S.dest = { modo: 'existente', id: lista[0].id };
-      await contarInicio();
       pintarDestino(); refrescar();
     } catch (e) {
       console.warn('cotizacion: buscar', e);
       if (mi === buscaN && S) { S.buscando = false; S.exist = []; pintarDestino(); }
     }
   }
-  // Si se agrega a un proyecto que ya tiene OPs de esa cotización, el consecutivo sigue
-  async function contarInicio() {
-    S.inicioOP = 0;
-    const num = String(S.p.numero || '').trim();
-    if (S.dest.modo !== 'existente' || !S.dest.id || !num) return;
-    const c = await V.sb.from('items').select('id', { count: 'exact', head: true }).eq('padre_id', S.dest.id).eq('tipo', 'op').like('valores->>no_op', num + '-%');
-    S.inicioOP = c.count || 0;
-  }
-
   // ── Eventos ─────────────────────────────────────────────
   function alEscribir(e) {
     const t = e.target;
@@ -566,7 +665,7 @@
     const tr = t.closest && t.closest('tr[data-i]');
     if (!tr || !t.dataset.f) return;
     const o = S.ops[+tr.dataset.i], f = t.dataset.f;
-    if (f === 'nombre' || f === 'acabado') o[f] = t.value;
+    if (f === 'nombre' || f === 'acabado' || f === 'sfx') o[f] = t.value;
     else if (f === 'monto') {
       o.monto = t.value;
       if (!o.nivelManual) { o.nivel = nivelCalc(o.monto); tr.querySelector('[data-f="nivel"]').value = o.nivel; }
@@ -589,7 +688,6 @@
       const sel = host.querySelector('#cz-dest-sel'), radio = host.querySelector('input[name="cz-dest"]:checked');
       S.dest = { modo: radio ? radio.value : 'nuevo', id: sel ? sel.value : null };
       if (t.id === 'cz-dest-sel') S.dest.modo = 'existente';
-      await contarInicio();
       pintarDestino(); refrescar();
     }
   }
@@ -602,7 +700,8 @@
     if (a === 'cerrar') cerrar();
     else if (a === 'manual') { e.preventDefault(); armar(null, null); }
     else if (a === 'agregar') {
-      S.ops.push({ inc: true, nombre: '', monto: '', nivel: '', nivelManual: false, acabado: '', manual: true });
+      const sig = Math.max(0, ...S.ops.map(o => parseInt(o.sfx, 10) || 0)) + 1;
+      S.ops.push({ inc: true, sfx: String(sig).padStart(2, '0'), cant: 1, nombre: '', monto: '', nivel: '', nivelManual: false, acabado: '', manual: true });
       host.querySelector('#cz-ops').insertAdjacentHTML('beforeend', filaOP(S.ops[S.ops.length - 1], S.ops.length - 1));
       refrescar();
       const u = host.querySelectorAll('#cz-ops tr'); const l = u[u.length - 1]; if (l) l.querySelector('[data-f="nombre"]').focus();
@@ -627,6 +726,9 @@
       if (!String(p.nombre).trim()) return err('Falta el nombre del proyecto.');
     }
     if (ops.some(o => !String(o.nombre).trim())) return err('Hay una OP sin nombre.');
+    const sfx = ops.map(o => String(o.sfx || '').trim()).filter(Boolean);
+    if (sfx.length !== ops.length) return err('Hay una OP sin número.');
+    if (new Set(sfx).size !== sfx.length) return err('Hay dos OPs con el mismo número.');
     if (!ex && S.exist.some(x => x.mismoNumero) && !confirm('Esta cotización ya está en el portal. ¿Crear otro proyecto igualmente?')) return;
     const sinNivel = ops.filter(o => o.nivel === '' || o.nivel == null).length;
     if (sinNivel && !confirm(sinNivel + ' OP' + (sinNivel === 1 ? '' : 's') + ' sin nivel (falta el monto). ¿Crear de todos modos?')) return;
@@ -641,7 +743,7 @@
       forzar: !ex && S.exist.some(x => x.mismoNumero),
       proyecto: { nombre: String(p.nombre).trim(), descripcion: String(p.ubic).trim(), prioridad: p.prioridad || null, valores },
       cotizacion: { numero: String(p.numero).trim(), fecha: p.cierre || null },
-      ops: ops.map(o => ({ nombre: String(o.nombre).trim(), nivel: o.nivel === '' || o.nivel == null ? null : Number(o.nivel), acabado: String(o.acabado || '').trim() })),
+      ops: ops.map(o => ({ no_op: String(p.numero).trim() + '-' + String(o.sfx).trim(), nombre: String(o.nombre).trim(), nivel: o.nivel === '' || o.nivel == null ? null : Number(o.nivel), acabado: String(o.acabado || '').trim() })),
     };
     const boton = host.querySelector('#cz-crear'), txt = boton.textContent;
     boton.disabled = true; boton.textContent = 'Creando…';
