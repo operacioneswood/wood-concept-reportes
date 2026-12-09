@@ -58,9 +58,9 @@
                 <div class="cu-api-title">ClickUp API</div>
                 <div class="cu-api-desc">Carga las tareas activas directamente desde tu lista de ClickUp.</div>
                 <details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px;color:var(--muted)">Ajustes de conexión</summary><label class="cu-api-label" for="cu-api-key">API Token</label>
-                <input type="password" id="cu-api-key" class="cu-list-input" placeholder="pk_xxxxxxxxxxxxxxxx" autocomplete="off">
+                <input type="text" id="cu-api-key" class="cu-list-input" placeholder="pk_xxxxxxxxxxxxxxxx" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore style="-webkit-text-security:disc">
                 <label class="cu-api-label" for="cu-list-id">ID — lista, carpeta o espacio</label>
-                <input type="text" id="cu-list-id" class="cu-list-input" placeholder="ej. 901234567890">
+                <input type="text" id="cu-list-id" class="cu-list-input" placeholder="ej. 901234567890" autocomplete="off" data-lpignore="true" data-1p-ignore>
                 <div class="cu-list-hint">Acepta cualquier ID de ClickUp. En la app: clic derecho sobre el espacio, carpeta o lista → <b>Copiar enlace</b> → el ID es el número al final.</div></details>
                 <div style="display:flex;gap:8px;margin-top:10px">
                   <button class="btn-primary cu-sync-btn" id="cu-sync-btn">↻ Sincronizar</button>
