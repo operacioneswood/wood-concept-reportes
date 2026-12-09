@@ -1,0 +1,683 @@
+// ─────────────────────────────────────────────────────────────
+// js/cotizacion.js — Crear el proyecto de Ventas desde el PDF de la cotización.
+//
+// 1) Lee el PDF en el navegador (el archivo no sale de tu computadora hasta
+//    que confirmas): cliente, N.º de cotización, fecha, dirección, correo y
+//    cada ítem con su precio.
+// 2) Calcula el NIVEL de cada ítem con la tabla de rangos de precio
+//    (portal.config → rangos_nivel) y propone el ACABADO con lo que dice la
+//    descripción ("MUF con chapa de madera, acabado natural mate").
+// 3) Muestra todo para revisar y corregir. Al confirmar, crea el proyecto y
+//    sus OPs de una vez, y guarda el PDF dentro del proyecto.
+//
+// Este archivo también se puede cargar solo (sin la bitácora) para probar el
+// lector: window.WCCotizacion.leerPDF(arrayBuffer).
+// ─────────────────────────────────────────────────────────────
+(function () {
+  'use strict';
+
+  const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+  const MESES = { enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12 };
+
+  // Tabla de rangos de precio → nivel (la de Wood Concept). La que vale es la de la base
+  // (config.rangos_nivel); esta es solo por si todavía no se ha creado.
+  const RANGOS_BASE = {
+    tope: 40000,
+    rangos: [[0, 1], [2500, 1.5], [5000, 2], [7000, 2.5], [9000, 3], [11000, 3.5], [13000, 4], [15000, 4.5], [17000, 5], [19000, 5.5],
+             [21000, 6], [23000, 6.5], [25000, 7], [27000, 7.5], [29000, 8], [31000, 8.5], [33000, 9], [35000, 9.5], [37000, 10]]
+      .map(([desde, nivel]) => ({ desde, nivel })),
+  };
+
+  function nivelPorMonto(monto, cfg) {
+    const t = ((cfg && cfg.rangos && cfg.rangos.length) ? cfg : RANGOS_BASE).rangos.slice().sort((a, b) => a.desde - b.desde);
+    let n = null;
+    for (const r of t) if (monto >= r.desde) n = r.nivel;
+    return n;
+  }
+
+  // ── Leer el PDF ───────────────────────────────────────────
+
+  let pdfjsP = null;
+  function cargarPdfjs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    if (pdfjsP) return pdfjsP;
+    pdfjsP = new Promise((ok, mal) => {
+      const s = document.createElement('script');
+      s.src = PDFJS + 'pdf.min.js';
+      s.onload = () => { try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'; ok(window.pdfjsLib); } catch (e) { mal(e); } };
+      s.onerror = () => { pdfjsP = null; mal(new Error('No se pudo cargar el lector de PDF. Revisa el internet.')); };
+      document.head.appendChild(s);
+    });
+    return pdfjsP;
+  }
+
+  async function leerTokens(buffer) {
+    const lib = await cargarPdfjs();
+    // (se le pasa una copia: pdf.js se queda con el archivo que recibe)
+    const pdf = await lib.getDocument({ data: new Uint8Array(buffer.slice(0)) }).promise;
+    const paginas = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const p = await pdf.getPage(n);
+      const vp = p.getViewport({ scale: 1 });
+      const tc = await p.getTextContent();
+      const toks = tc.items.filter(i => i.str && i.str.trim() !== '').map(i => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width }));
+      paginas.push({ n, W: vp.width, H: vp.height, toks });
+    }
+    return paginas;
+  }
+
+  // Junta los pedacitos de texto que están a la misma altura en renglones
+  function lineas(toks, tol) {
+    tol = tol || 2.5;
+    const t = toks.slice().sort((a, b) => b.y - a.y || a.x - b.x);
+    const out = [];
+    for (const k of t) {
+      const l = out.find(L => Math.abs(L.y - k.y) <= tol);
+      if (l) l.t.push(k); else out.push({ y: k.y, t: [k] });
+    }
+    for (const l of out) {
+      l.t.sort((a, b) => a.x - b.x);
+      let s = '', fin = null;
+      for (const k of l.t) {
+        if (fin !== null && !(s.endsWith(' ') || k.s.startsWith(' ')) && k.x - fin > 1) s += ' ';
+        s += k.s; fin = k.x + k.w;
+      }
+      l.txt = s.replace(/\s+/g, ' ').trim();
+      l.x = l.t[0].x;
+    }
+    return out.sort((a, b) => b.y - a.y);
+  }
+
+  function num(s) {
+    s = String(s).trim();
+    if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');   // 14.800,50
+    else s = s.replace(/,/g, '');                                                           // 14,800.50
+    const n = parseFloat(s);
+    return isFinite(n) ? n : null;
+  }
+
+  const FIN_TABLA = /^(TOTAL ITEMS|SUBTOTAL|FORMA DE PAGO|ELABOR|Para todo pago|NOTA:|TIEMPO DE ENTREGA|MUEBLES Y REVESTIMIENTOS SE ENTREGAN)/i;
+
+  // "MUEBLE TV RECÁMARA #2 | Mueble compuesto por:" → "MUEBLE TV RECÁMARA #2"
+  function tituloDe(txt) {
+    const m = txt.match(/^([^|*]{3,}?)\s*\|/);
+    if (!m) return null;
+    const t = m[1].trim();
+    if (t !== t.toUpperCase() || !/[A-ZÁÉÍÓÚÑ]{3}/.test(t)) return null;
+    return t;
+  }
+
+  function itemsDePagina(P) {
+    const W = P.W;
+    const lD = lineas(P.toks.filter(k => k.x >= 0.115 * W && k.x < 0.62 * W));       // columna "Descripción"
+    const lP = lineas(P.toks.filter(k => k.x >= 0.68 * W));                          // columnas de precio
+    const precios = [];
+    for (const l of lP) {
+      const m = [...l.txt.matchAll(/USD\s*([\d.,]+)/g)];
+      if (m.length >= 2) precios.push({ y: l.y, unit: num(m[0][1]), total: num(m[m.length - 1][1]), usado: false });
+    }
+    const tit = [];
+    lD.forEach((l, i) => { const t = tituloDe(l.txt); if (t) tit.push({ i, y: l.y, titulo: t }); });
+    return tit.map((t, j) => {
+      const fin = j + 1 < tit.length ? tit[j + 1].i : lD.length;
+      const txt = [];
+      for (let i = t.i; i < fin; i++) {
+        if (i > t.i && FIN_TABLA.test(lD[i].txt)) break;
+        txt.push(lD[i].txt);
+      }
+      // el precio está en la misma fila: el renglón de precios más cercano por encima del título
+      let mejor = null;
+      for (const p of precios) {
+        const d = p.y - t.y;
+        if (!p.usado && d >= -4 && (!mejor || d < mejor.y - t.y)) mejor = p;
+      }
+      if (mejor) mejor.usado = true;
+      const desc = txt.join(' ').replace(/\s+/g, ' ').trim();
+      return {
+        titulo: t.titulo,
+        desc: desc.slice(desc.indexOf('|') + 1).trim(),
+        unit: mejor ? mejor.unit : null,
+        total: mejor ? mejor.total : null,
+        cantidad: mejor && mejor.unit ? Math.max(1, Math.round(mejor.total / mejor.unit)) : 1,
+        pagina: P.n,
+      };
+    });
+  }
+
+  // Frases como "MUF con chapa de madera, acabado natural mate" o "melamina AGLO U750"
+  function acabadoDe(desc) {
+    const frases = String(desc || '').replace(/\*/g, '. ').replace(/\s+/g, ' ').split(/\.\s+(?=[A-ZÁÉÍÓÚÑ])/).map(f => f.trim().replace(/\.$/, ''));
+    const claves = [/\b(MUF|melamina)\b/i, /\b(acabado|laca|laqueado|chapa)\b/i];
+    for (const re of claves) {
+      for (let i = frases.length - 1; i >= 0; i--) {
+        const f = frases[i];
+        if (/^(no incluye|incluye)\b/i.test(f)) continue;
+        const m = f.match(re);
+        if (m) return f.slice(m.index).replace(/\s+/g, ' ').trim();
+      }
+    }
+    return '';
+  }
+
+  function fechaDe(txt) {
+    const m = String(txt || '').match(/([A-Za-zñÑáéíóú]+)\s+(\d{1,2})\s+de\s+(\d{4})/);
+    if (m && MESES[m[1].toLowerCase()]) return m[3] + '-' + String(MESES[m[1].toLowerCase()]).padStart(2, '0') + '-' + String(m[2]).padStart(2, '0');
+    const n = String(txt || '').match(/(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/);
+    return n ? n[3] + '-' + String(n[2]).padStart(2, '0') + '-' + String(n[1]).padStart(2, '0') : null;
+  }
+
+  // mallolarquitectos.com → "Mallol" (solo es una sugerencia)
+  function arquitectoDe(email) {
+    const m = String(email || '').toLowerCase().match(/@([a-z0-9-]+)\./);
+    if (!m) return '';
+    let d = m[1];
+    if (/^(gmail|hotmail|outlook|yahoo|icloud|live|msn|me|protonmail|cwpanama|cableonda)$/.test(d)) return '';
+    d = d.replace(/(arquitectos|arquitecto|arquitectura|arquitect|arq|asociados|studio|estudio|design|diseno|group)$/, '').replace(/^[-.]+|[-.]+$/g, '');
+    return d ? d.charAt(0).toUpperCase() + d.slice(1) : '';
+  }
+
+  const nombreOP = t => t.replace(/\bRECÁMARA\b/g, 'REC.').replace(/\s+/g, ' ').trim();
+
+  async function leerPDF(buffer, nombreArchivo) {
+    const paginas = await leerTokens(buffer);
+    if (!paginas.length) throw new Error('El PDF está vacío.');
+    const todas = paginas.flatMap(P => lineas(P.toks).map(l => ({ ...l, p: P.n })));
+    const total = paginas.reduce((s, P) => s + P.toks.length, 0);
+    if (total < 20) throw new Error('Este PDF no tiene texto (parece una foto escaneada). Pásalo por el sistema de cotizaciones para que salga con texto, o llena el formulario a mano.');
+
+    // Encabezado
+    const cab = {};
+    const reCab = /(Cliente|Nit o c\.c\.|Dirección|E-mail|Teléfono|Fecha|Ciudad|Vencimiento)\s*:/gi;
+    for (const l of lineas(paginas[0].toks)) {
+      const m = [...l.txt.matchAll(reCab)];
+      m.forEach((x, i) => {
+        const v = l.txt.slice(x.index + x[0].length, i + 1 < m.length ? m[i + 1].index : undefined).trim();
+        const k = x[1].toLowerCase();
+        if (!(k in cab)) cab[k] = v;
+      });
+    }
+    let numero = null;
+    for (const l of todas) { const m = l.txt.match(/N\s*[°º]\s*(\d{4,})/); if (m) { numero = m[1]; break; } }
+    if (!numero && nombreArchivo) { const m = String(nombreArchivo).match(/^\s*(\d{4,})/); if (m) numero = m[1]; }
+
+    // Ítems
+    const items = paginas.flatMap(itemsDePagina).map(it => ({ ...it, nombre: nombreOP(it.titulo), acabado: acabadoDe(it.desc) }));
+
+    // Totales de la cotización (para comprobar que la suma cuadra)
+    const tot = {};
+    const reT = { subtotal: /^SUBTOTAL\s+USD\s*([\d.,]+)$/i, descuento: /^DESCUENTO\s+USD\s*([\d.,]+)$/i, itbms: /^ITBMS\s+USD\s*([\d.,]+)$/i, total: /^TOTAL\s+USD\s*([\d.,]+)$/i };
+    for (const P of paginas) {
+      for (const l of lineas(P.toks.filter(k => k.x >= 0.68 * P.W))) {
+        for (const k in reT) { const m = l.txt.match(reT[k]); if (m) tot[k] = num(m[1]); }
+      }
+    }
+    let entrega = '';
+    for (const l of todas) { const m = l.txt.match(/TIEMPO DE ENT\w*\s*:?\s*(.*)$/i); if (m && m[1]) { entrega = m[1].trim(); break; } }   // (la plantilla dice "ENTEGA")
+
+    const suma = items.reduce((s, i) => s + (i.total || 0), 0);
+    const avisos = [];
+    if (!numero) avisos.push('No encontré el número de la cotización.');
+    if (!items.length) avisos.push('No pude encontrar los ítems de la cotización: agrégalos a mano.');
+    if (items.some(i => i.total == null)) avisos.push('A algún ítem no le encontré el precio: escríbelo para calcular su nivel.');
+    if (items.length && tot.subtotal != null && Math.abs(suma - tot.subtotal) > 1) {
+      avisos.push('La suma de los ítems (' + suma.toLocaleString('en-US') + ') no coincide con el subtotal de la cotización (' + tot.subtotal.toLocaleString('en-US') + '): revisa los montos.');
+    }
+    return {
+      numero,
+      fecha: fechaDe(cab.fecha),
+      cliente: (cab.cliente || '').trim(),
+      direccion: (cab.dirección || '').trim(),
+      email: (cab['e-mail'] || '').trim(),
+      telefono: (cab.teléfono || '').trim(),
+      vencimiento: (cab.vencimiento || '').trim(),
+      entrega,
+      arquitecto: arquitectoDe(cab['e-mail']),
+      items, totales: tot, suma, avisos, paginas: paginas.length,
+    };
+  }
+
+  window.WCCotizacion = { leerPDF, nivelPorMonto, acabadoDe, arquitectoDe, fechaDe, RANGOS_BASE };
+
+  // ─────────────────────────────────────────────────────────────
+  // La pantalla (solo en la bitácora de Ventas)
+  // ─────────────────────────────────────────────────────────────
+  const V = typeof VistaProyectos !== 'undefined' ? VistaProyectos : null;
+  if (!V || typeof V.dibujar !== 'function' || typeof PV_CONFIG === 'undefined' || PV_CONFIG.bitacora !== 'ventas') return;
+
+  const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const usd = n => (n == null || n === '' || isNaN(n)) ? '' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const baseNombre = s => norm(String(s || '').split('/')[0]);
+  const slugArchivo = n => {
+    const i = n.lastIndexOf('.');
+    const base = i > 0 ? n.slice(0, i) : n, ext = i > 0 ? n.slice(i).toLowerCase().replace(/[^a-z0-9.]/g, '') : '';
+    return (base.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80) || 'archivo') + ext;
+  };
+
+  let oficial = false, cfgNivel = null, cfgLeida = false, S = null, host = null, buscaT = null, buscaN = 0;
+  const esAdm = () => !!(V.yo && V.yo.es_admin);
+  const puede = () => V.nivel === 'editar' && (oficial || esAdm());
+
+  async function leerConfig() {
+    if (cfgLeida) return;
+    cfgLeida = true;
+    try {
+      const r = await V.sb.from('config').select('clave,valor').in('clave', ['portal_oficial', 'rangos_nivel']);
+      for (const x of (r.data || [])) {
+        if (x.clave === 'portal_oficial') oficial = x.valor === true;
+        if (x.clave === 'rangos_nivel') cfgNivel = x.valor;
+      }
+    } catch (e) { /* queda la tabla incluida en este archivo y el modo prueba */ }
+  }
+  const tope = () => (cfgNivel && cfgNivel.tope) || RANGOS_BASE.tope;
+  const nivelCalc = m => (m === '' || m == null || isNaN(m)) ? '' : nivelPorMonto(Number(m), cfgNivel);
+
+  // ── Estilo ──────────────────────────────────────────────
+  const st = document.createElement('style');
+  st.textContent = [
+    '.cz-nueva { background: var(--text, #2b2622); color: #fff; border-color: transparent; font-weight: 600; }',
+    '.cz-nueva:hover { background: #4a413a; }',
+    '.cz-modal .pv-modal-c { width: min(1060px, 96vw); max-height: 92vh; display: flex; flex-direction: column; }',
+    '.cz-cuerpo { overflow: auto; flex: 1; padding: 0 4px 4px 0; }',
+    '.cz-drop { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 38px 16px; border: 2px dashed var(--border, #d8cfc2); border-radius: 14px; cursor: pointer; text-align: center; }',
+    '.cz-drop:hover, .cz-drop.sobre { border-color: var(--text, #2b2622); background: #faf7f2; }',
+    '.cz-drop b { font-size: 15px; } .cz-drop span { color: var(--muted, #7a7068); }',
+    '.cz-ayuda { color: var(--muted, #7a7068); line-height: 1.5; margin: 12px 0 0; }',
+    '.cz-msg { margin: 12px 0 0; } .cz-msg.err { color: #b42318; }',
+    '.cz-leyendo { padding: 40px 0; text-align: center; color: var(--muted, #7a7068); }',
+    '.cz-prueba, .cz-aviso { border-radius: 10px; padding: 9px 12px; margin: 0 0 10px; line-height: 1.45; font-size: 12.5px; }',
+    '.cz-prueba { background: #fbf3e4; border: 1px solid #efd9a8; color: #6b4e0f; }',
+    '.cz-aviso { background: #fdecea; border: 1px solid #f3b8b1; color: #8a1f17; }',
+    '.cz-chip { display: inline-block; background: #f1ece4; border-radius: 999px; padding: 4px 11px; font-weight: 500; margin: 0 8px 8px 0; }',
+    '.cz-sec { font-weight: 700; margin: 14px 0 8px; display: flex; align-items: baseline; gap: 8px; } .cz-sec small { font-weight: 400; color: var(--muted, #7a7068); }',
+    '.cz-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 12px; }',
+    '.cz-grid label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 12px; min-width: 0; }',
+    '.cz-grid label small { font-weight: 400; color: var(--muted, #7a7068); }',
+    '.cz-grid .cz-2 { grid-column: span 2; } .cz-grid .cz-3 { grid-column: span 3; }',
+    '.cz-grid .pf-in, .cz-tabla .pf-in { width: 100%; flex: none; box-sizing: border-box; }',
+    '.cz-off { opacity: .4; pointer-events: none; }',
+    '.cz-dest { border: 1px solid #efd9a8; background: #fbf3e4; border-radius: 12px; padding: 10px 14px; margin: 0 0 6px; display: flex; flex-direction: column; gap: 6px; }',
+    '.cz-dest.fuerte { border-color: #f3b8b1; background: #fdecea; }',
+    '.cz-dest p { margin: 0; line-height: 1.45; } .cz-dest label { display: flex; align-items: center; gap: 8px; cursor: pointer; }',
+    '.cz-dest select { flex: 1; min-width: 0; }',
+    '.cz-tabla-w { overflow-x: auto; border: 1px solid var(--border, #e6dfd5); border-radius: 10px; }',
+    '.cz-tabla { width: 100%; border-collapse: collapse; }',
+    '.cz-tabla th { text-align: left; font-size: 11.5px; color: var(--muted, #7a7068); padding: 7px 8px; background: #faf7f2; position: sticky; top: 0; }',
+    '.cz-tabla td { padding: 4px 6px; border-top: 1px solid #f0eae0; vertical-align: middle; }',
+    '.cz-tabla tr.off td { opacity: .45; }',
+    '.cz-noop { white-space: nowrap; color: var(--muted, #7a7068); font-variant-numeric: tabular-nums; }',
+    '.cz-tabla .cz-num { width: 92px; } .cz-tabla .cz-niv { width: 70px; }',
+    '.cz-warn { color: #b54708; cursor: help; margin-left: 4px; }',
+    '.cz-x { border: 0; background: none; cursor: pointer; color: var(--muted, #7a7068); padding: 2px 6px; border-radius: 6px; } .cz-x:hover { background: #efe9e1; }',
+    '.cz-resumen { margin-left: 12px; color: var(--muted, #7a7068); } .cz-resumen.mal { color: #b54708; font-weight: 600; }',
+    '.cz-err { color: #b42318; margin-right: auto; align-self: center; font-weight: 500; }',
+    '@media (max-width: 760px) { .cz-grid { grid-template-columns: 1fr; } .cz-grid .cz-2, .cz-grid .cz-3 { grid-column: auto; } }',
+  ].join('\n');
+  document.head.appendChild(st);
+
+  // ── Botón en la barra ───────────────────────────────────
+  function decorar() {
+    if (!V.raiz || !puede()) return;
+    const barra = V.raiz.querySelector('.pv-barra');
+    if (!barra || barra.querySelector('#cz-nueva')) return;
+    const b = document.createElement('button');
+    b.id = 'cz-nueva'; b.type = 'button'; b.className = 'pv-btn-sec cz-nueva';
+    b.textContent = '📄 Nueva cotización';
+    b.title = 'Crear el proyecto y sus OPs desde el PDF de la cotización';
+    const r = barra.querySelector('#pv-recargar');
+    if (r) r.before(b); else barra.appendChild(b);
+  }
+  const dibujarOriginal = V.dibujar;
+  V.dibujar = function () {
+    const r = dibujarOriginal.apply(this, arguments);
+    try { if (cfgLeida) decorar(); else leerConfig().then(decorar); } catch (e) { console.warn('cotizacion:', e); }
+    return r;
+  };
+  document.addEventListener('click', e => {
+    if (e.target.closest && e.target.closest('#cz-nueva')) { e.preventDefault(); abrir(); }
+  });
+
+  // ── La ventana ──────────────────────────────────────────
+  const caja = () => host.querySelector('.pv-modal-c');
+
+  function abrir(archivo) {
+    if (!puede()) { V._toast('Por ahora solo los administradores pueden crear proyectos aquí.', true); return; }
+    cerrar(true);
+    S = { paso: 'archivo', arch: null, paginas: 0, datos: null, p: null, ops: [], dest: { modo: 'nuevo', id: null }, exist: [], destTocado: false, buscando: false, inicioOP: 0 };
+    host = document.createElement('div');
+    host.className = 'pv-modal cz-modal';
+    host.innerHTML = '<div class="pv-modal-c" role="dialog" aria-label="Nueva cotización"></div>';
+    document.body.appendChild(host);
+    host.addEventListener('click', alClic);
+    host.addEventListener('input', alEscribir);
+    host.addEventListener('change', alCambiar);
+    host.addEventListener('dragover', e => { e.preventDefault(); const d = e.target.closest && e.target.closest('.cz-drop'); if (d) d.classList.add('sobre'); });
+    host.addEventListener('dragleave', e => { const d = e.target.closest && e.target.closest('.cz-drop'); if (d) d.classList.remove('sobre'); });
+    host.addEventListener('drop', e => { e.preventDefault(); if (S.paso === 'archivo' && e.dataTransfer.files[0]) leer(e.dataTransfer.files[0]); });
+    document.addEventListener('keydown', tecla, true);
+    pintarArchivo();
+    if (archivo) leer(archivo);
+  }
+
+  function cerrar(sinPreguntar) {
+    if (!host) return;
+    if (!sinPreguntar && S && S.paso === 'form' && !confirm('¿Descartar esta cotización sin crear nada?')) return;
+    document.removeEventListener('keydown', tecla, true);
+    host.remove(); host = null; S = null;
+  }
+  function tecla(e) { if (e.key === 'Escape' && host) { e.stopPropagation(); cerrar(); } }
+
+  function pintarArchivo(msg, err) {
+    S.paso = 'archivo';
+    caja().innerHTML = '<h3>Nueva cotización</h3><div class="cz-cuerpo">'
+      + '<label class="cz-drop"><input type="file" id="cz-file" accept="application/pdf,.pdf" hidden>'
+      + '<b>Arrastra aquí el PDF de la cotización</b><span>o haz clic para elegirlo</span></label>'
+      + (msg ? '<p class="cz-msg' + (err ? ' err' : '') + '">' + esc(msg) + '</p>' : '')
+      + '<p class="cz-ayuda">Leo el PDF en tu computadora y saco el cliente, el número, la fecha y cada ítem con su precio. Antes de crear nada tú lo revisas y lo corriges.</p>'
+      + '<p class="cz-ayuda"><a href="#" data-cz="manual">Prefiero llenarlo a mano</a></p></div>'
+      + '<div class="pv-modal-pie"><button class="pv-btn-sec" data-cz="cerrar">Cancelar</button></div>';
+  }
+
+  async function leer(f) {
+    if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') { pintarArchivo('Ese archivo no es un PDF.', true); return; }
+    if (f.size > 25 * 1024 * 1024) { pintarArchivo('El PDF pesa más de 25 MB.', true); return; }
+    caja().querySelector('.cz-cuerpo').innerHTML = '<p class="cz-leyendo">Leyendo la cotización…</p>';
+    try {
+      armar(await leerPDF(await f.arrayBuffer(), f.name), f);
+    } catch (e) {
+      console.warn('cotizacion:', e);
+      pintarArchivo((e && e.message) || String(e), true);
+    }
+  }
+
+  const compNombre = p => [String(p.cliente || '').trim().toUpperCase(), String(p.numero || '').trim(), String(p.arq || '').trim()].filter(Boolean).join(' / ');
+
+  function armar(d, f) {
+    const p = {
+      cliente: String(d ? d.cliente : '').replace(/^FAMILIA\s+/i, '').trim().toUpperCase(),
+      numero: d && d.numero ? d.numero : '', arq: d ? d.arquitecto : '', ubic: d ? d.direccion : '',
+      cierre: d && d.fecha ? d.fecha : '', entrega: '', prioridad: '', coment: '', nombre: '', nombreManual: false,
+    };
+    p.nombre = compNombre(p);
+    S.arch = f || null; S.paginas = d ? d.paginas : 0; S.datos = d; S.p = p;
+    S.ops = d ? d.items.map(i => ({ inc: true, nombre: i.nombre, monto: i.total == null ? '' : i.total, nivel: nivelCalc(i.total), nivelManual: false, acabado: i.acabado || '' }))
+              : [{ inc: true, nombre: '', monto: '', nivel: '', nivelManual: false, acabado: '', manual: true }];
+    pintarForm();
+    buscar();
+  }
+
+  // ── El formulario ───────────────────────────────────────
+  function lab(txt, html, cls) { return '<label class="' + (cls || '') + '">' + txt + html + '</label>'; }
+  function inp(k, attrs) { return '<input class="pf-in" type="text" data-p="' + k + '" value="' + esc(S.p[k]) + '" autocomplete="off" ' + (attrs || '') + '>'; }
+
+  function filaOP(o, i) {
+    return '<tr data-i="' + i + '"' + (o.inc ? '' : ' class="off"') + '>'
+      + '<td><input type="checkbox" data-f="inc"' + (o.inc ? ' checked' : '') + ' title="Crear esta OP"></td>'
+      + '<td class="cz-noop"></td>'
+      + '<td><input class="pf-in" type="text" data-f="nombre" value="' + esc(o.nombre) + '" autocomplete="off"></td>'
+      + '<td><input class="pf-in cz-num" type="number" min="0" step="any" data-f="monto" value="' + esc(o.monto) + '"></td>'
+      + '<td><input class="pf-in cz-niv" type="number" min="0" step="0.5" data-f="nivel" value="' + esc(o.nivel) + '" title="Sale de la tabla de rangos; puedes cambiarlo"><span class="cz-warn" hidden title="Pasa del tope de la tabla de rangos: se puso el nivel más alto">⚠</span></td>'
+      + '<td><input class="pf-in" type="text" data-f="acabado" value="' + esc(o.acabado) + '" autocomplete="off"></td>'
+      + '<td>' + (o.manual ? '<button type="button" class="cz-x" data-cz="quitar" title="Quitar esta fila">✕</button>' : '') + '</td></tr>';
+  }
+
+  function pintarForm() {
+    S.paso = 'form';
+    const d = S.datos;
+    const avisos = (d && d.avisos || []).map(a => '<div class="cz-aviso">⚠ ' + esc(a) + '</div>').join('');
+    caja().innerHTML = '<h3>Nueva cotización</h3><div class="cz-cuerpo">'
+      + (!oficial ? '<div class="cz-prueba">Modo prueba (solo administradores): ClickUp sigue siendo el sistema oficial, así que lo que crees aquí no llega a ClickUp ni a Planta. Úsalo para probar, o bórralo después.</div>' : '')
+      + '<span class="cz-chip">' + (S.arch ? '📄 ' + esc(S.arch.name) + (S.paginas ? ' · ' + S.paginas + ' pág.' : '') : 'Sin PDF · llenado a mano') + '</span>'
+      + (S.arch ? '' : '<label class="cz-chip" style="cursor:pointer">＋ Adjuntar el PDF<input type="file" id="cz-file-adj" accept="application/pdf,.pdf" hidden></label>')
+      + avisos
+      + '<div id="cz-destino"></div>'
+      + '<div class="cz-sec">Proyecto</div><div class="cz-grid" id="cz-proy">'
+      + lab('Cliente', inp('cliente'), 'cz-solo-nuevo')
+      + lab('N.º de cotización', inp('numero'))
+      + lab('Arquitecto <small>opcional</small>', inp('arq'), 'cz-solo-nuevo')
+      + lab('Ubicación <small>va en la descripción</small>', inp('ubic'), 'cz-2 cz-solo-nuevo')
+      + lab('Prioridad', '<select class="pf-in" data-p="prioridad"><option value="">—</option><option value="urgente">Urgente</option><option value="alta">Alta</option><option value="normal">Normal</option><option value="baja">Baja</option></select>', 'cz-solo-nuevo')
+      + lab('Cierre de venta <small>fecha de la cotización</small>', '<input class="pf-in" type="date" data-p="cierre" value="' + esc(S.p.cierre) + '">')
+      + lab('Entrega estimada' + (d && d.entrega ? ' <small>cotización: ' + esc(d.entrega) + '</small>' : ''), '<input class="pf-in" type="date" data-p="entrega" value="' + esc(S.p.entrega) + '">', 'cz-solo-nuevo')
+      + lab('Comentarios / pendiente', inp('coment'), 'cz-solo-nuevo')
+      + lab('Nombre del proyecto <small>se arma solo: CLIENTE / N.º / Arquitecto; puedes cambiarlo</small>', inp('nombre'), 'cz-3 cz-solo-nuevo')
+      + '</div>'
+      + '<div class="cz-sec">OPs de la cotización <small>una por ítem; el nivel sale del precio y el acabado de la descripción</small></div>'
+      + '<div class="cz-tabla-w"><table class="cz-tabla"><thead><tr><th></th><th>N.º OP</th><th>Nombre de la OP</th><th>Monto USD</th><th>Nivel</th><th>Acabado</th><th></th></tr></thead><tbody id="cz-ops">'
+      + S.ops.map(filaOP).join('') + '</tbody></table></div>'
+      + '<p style="margin:10px 0 0"><button type="button" class="pv-btn-sec" data-cz="agregar">＋ Agregar OP</button><span class="cz-resumen" id="cz-resumen"></span></p>'
+      + '</div>'
+      + '<div class="pv-modal-pie"><span class="cz-err" id="cz-err"></span><button class="pv-btn-sec" data-cz="cerrar">Cancelar</button><button class="pv-m-ok" data-cz="crear" id="cz-crear">Crear</button></div>';
+    caja().querySelector('select[data-p="prioridad"]').value = S.p.prioridad;
+    refrescar();
+    pintarDestino();
+  }
+
+  // N.º OP de cada fila, resumen y botón
+  function refrescar() {
+    if (!host || S.paso !== 'form') return;
+    const num = String(S.p.numero || '').trim() || '?????';
+    let n = S.inicioOP;
+    const filas = host.querySelectorAll('#cz-ops tr');
+    S.ops.forEach((o, i) => {
+      const tr = filas[i]; if (!tr) return;
+      tr.classList.toggle('off', !o.inc);
+      tr.querySelector('.cz-noop').textContent = o.inc ? num + '-' + String(++n).padStart(2, '0') : '—';
+      tr.querySelector('.cz-warn').hidden = !(Number(o.monto) > tope());
+    });
+    const inc = S.ops.filter(o => o.inc), suma = inc.reduce((s, o) => s + (Number(o.monto) || 0), 0);
+    const sub = S.datos && S.datos.totales && S.datos.totales.subtotal;
+    const r = host.querySelector('#cz-resumen');
+    let t = inc.length + ' de ' + S.ops.length + ' OPs · suma USD ' + usd(suma);
+    let mal = false;
+    if (sub != null) {
+      const todas = S.ops.length === inc.length;
+      if (todas && Math.abs(suma - sub) <= 1) t += ' · coincide con el subtotal de la cotización ✓';
+      else if (todas) { t += ' · el subtotal de la cotización es USD ' + usd(sub) + ' ⚠'; mal = true; }
+      else t += ' · (subtotal de la cotización: USD ' + usd(sub) + ')';
+    }
+    r.textContent = t; r.classList.toggle('mal', mal);
+    const ex = S.dest.modo === 'existente' && S.dest.id;
+    host.querySelector('#cz-crear').textContent = ex
+      ? 'Agregar ' + inc.length + ' OP' + (inc.length === 1 ? '' : 's') + ' al proyecto'
+      : 'Crear proyecto' + (inc.length ? ' con ' + inc.length + ' OP' + (inc.length === 1 ? '' : 's') : '');
+  }
+
+  function pintarDestino() {
+    const el = host && host.querySelector('#cz-destino');
+    if (!el) return;
+    const ex = S.dest.modo === 'existente' && S.dest.id;
+    host.querySelectorAll('.cz-solo-nuevo').forEach(x => x.classList.toggle('cz-off', !!ex));
+    if (S.buscando && !S.exist.length) { el.innerHTML = '<div class="cz-dest">Buscando si el proyecto ya existe…</div>'; return; }
+    if (!S.exist.length) { el.innerHTML = ''; return; }
+    const fuerte = S.exist.some(x => x.mismoNumero);
+    const opts = S.exist.map(x => '<option value="' + esc(x.id) + '"' + (S.dest.id === x.id ? ' selected' : '') + '>' + esc(x.nombre) + ' · ' + esc(x.estado) + ' · ' + x.nops + ' OPs</option>').join('');
+    el.innerHTML = '<div class="cz-dest' + (fuerte ? ' fuerte' : '') + '">'
+      + '<b>' + (fuerte ? 'Esta cotización ya está en el portal' : 'Ya hay proyectos de este cliente') + '</b>'
+      + '<p>' + (fuerte ? 'Probablemente se copió de ClickUp. Si le agregas las OPs, pueden quedar repetidas: revisa antes.'
+                        : 'Si esta cotización amplía uno de esos proyectos, agrégala ahí y queda todo junto en vez de crear otro.') + '</p>'
+      + '<label><input type="radio" name="cz-dest" value="existente"' + (ex ? ' checked' : '') + '> Agregar estas OPs al proyecto: <select class="pf-in" id="cz-dest-sel">' + opts + '</select></label>'
+      + '<label><input type="radio" name="cz-dest" value="nuevo"' + (!ex ? ' checked' : '') + '> Crear un proyecto nuevo</label></div>';
+  }
+
+  // ── ¿Ya existe el proyecto? ─────────────────────────────
+  function buscar() {
+    clearTimeout(buscaT);
+    buscaT = setTimeout(buscarYa, 450);
+  }
+  async function buscarYa() {
+    if (!S || S.paso !== 'form') return;
+    const mi = ++buscaN, num = String(S.p.numero || '').trim(), cli = String(S.p.cliente || '').trim().replace(/[,()*%]/g, ' ').trim(), base = baseNombre(S.p.cliente);
+    S.buscando = true; pintarDestino();
+    const col = 'id,nombre,estado,valores';
+    const f = [];
+    if (cli.length >= 3) f.push('nombre.ilike.' + cli + '*');
+    if (num.length >= 4) f.push('nombre.ilike.*' + num + '*');
+    try {
+      const [a, b] = await Promise.all([
+        f.length ? V.sb.from('items').select(col).eq('tipo', 'proyecto').is('unido_a', null).or(f.join(',')).limit(30) : Promise.resolve({ data: [] }),
+        num.length >= 4 ? V.sb.from('items').select(col).eq('tipo', 'proyecto').is('unido_a', null).eq('valores->>no_op', num).limit(10) : Promise.resolve({ data: [] }),
+      ]);
+      if (mi !== buscaN || !S) return;
+      const mapa = new Map();
+      for (const x of [].concat(a.data || [], b.data || [])) {
+        const mismoNumero = num.length >= 4 && ((x.valores && x.valores.no_op === num) || x.nombre.indexOf(num) >= 0);
+        const mismoCliente = base.length >= 3 && baseNombre(x.nombre) === base;
+        if (mismoNumero || mismoCliente) mapa.set(x.id, { id: x.id, nombre: x.nombre, estado: x.estado, mismoNumero, mismoCliente, nops: 0 });
+      }
+      const lista = [...mapa.values()].sort((p, q) => (q.mismoNumero - p.mismoNumero) || (q.mismoCliente - p.mismoCliente) || p.nombre.localeCompare(q.nombre)).slice(0, 8);
+      await Promise.all(lista.map(async x => {
+        const c = await V.sb.from('items').select('id', { count: 'exact', head: true }).eq('padre_id', x.id);
+        x.nops = c.count || 0;
+      }));
+      if (mi !== buscaN || !S) return;
+      S.exist = lista; S.buscando = false;
+      if (!lista.length) S.dest = { modo: 'nuevo', id: null };
+      else if (!S.destTocado || !lista.some(x => x.id === S.dest.id)) S.dest = { modo: 'existente', id: lista[0].id };
+      await contarInicio();
+      pintarDestino(); refrescar();
+    } catch (e) {
+      console.warn('cotizacion: buscar', e);
+      if (mi === buscaN && S) { S.buscando = false; S.exist = []; pintarDestino(); }
+    }
+  }
+  // Si se agrega a un proyecto que ya tiene OPs de esa cotización, el consecutivo sigue
+  async function contarInicio() {
+    S.inicioOP = 0;
+    const num = String(S.p.numero || '').trim();
+    if (S.dest.modo !== 'existente' || !S.dest.id || !num) return;
+    const c = await V.sb.from('items').select('id', { count: 'exact', head: true }).eq('padre_id', S.dest.id).eq('tipo', 'op').like('valores->>no_op', num + '-%');
+    S.inicioOP = c.count || 0;
+  }
+
+  // ── Eventos ─────────────────────────────────────────────
+  function alEscribir(e) {
+    const t = e.target;
+    if (t.dataset && t.dataset.p) {
+      const k = t.dataset.p; S.p[k] = t.value;
+      if (k === 'nombre') { S.p.nombreManual = t.value.trim() !== ''; if (!S.p.nombreManual) { S.p.nombre = compNombre(S.p); t.value = S.p.nombre; } }
+      else if (k === 'cliente' || k === 'numero' || k === 'arq') {
+        if (!S.p.nombreManual) { S.p.nombre = compNombre(S.p); const n = host.querySelector('[data-p="nombre"]'); if (n) n.value = S.p.nombre; }
+      }
+      if (k === 'cliente' || k === 'numero') buscar();
+      if (k === 'numero') refrescar();
+      return;
+    }
+    const tr = t.closest && t.closest('tr[data-i]');
+    if (!tr || !t.dataset.f) return;
+    const o = S.ops[+tr.dataset.i], f = t.dataset.f;
+    if (f === 'nombre' || f === 'acabado') o[f] = t.value;
+    else if (f === 'monto') {
+      o.monto = t.value;
+      if (!o.nivelManual) { o.nivel = nivelCalc(o.monto); tr.querySelector('[data-f="nivel"]').value = o.nivel; }
+    } else if (f === 'nivel') {
+      o.nivel = t.value; o.nivelManual = t.value !== '';
+      if (!o.nivelManual) { o.nivel = nivelCalc(o.monto); t.value = o.nivel; }
+    }
+    refrescar();
+  }
+
+  async function alCambiar(e) {
+    const t = e.target;
+    if (t.id === 'cz-file') { if (t.files[0]) leer(t.files[0]); return; }
+    if (t.id === 'cz-file-adj') { if (t.files[0]) { S.arch = t.files[0]; pintarFormConservando(); } return; }
+    if (t.dataset && t.dataset.p === 'prioridad') { S.p.prioridad = t.value; return; }
+    if (t.dataset && t.dataset.p) { S.p[t.dataset.p] = t.value; return; }
+    if (t.dataset && t.dataset.f === 'inc') { S.ops[+t.closest('tr').dataset.i].inc = t.checked; refrescar(); return; }
+    if (t.name === 'cz-dest' || t.id === 'cz-dest-sel') {
+      S.destTocado = true;
+      const sel = host.querySelector('#cz-dest-sel'), radio = host.querySelector('input[name="cz-dest"]:checked');
+      S.dest = { modo: radio ? radio.value : 'nuevo', id: sel ? sel.value : null };
+      if (t.id === 'cz-dest-sel') S.dest.modo = 'existente';
+      await contarInicio();
+      pintarDestino(); refrescar();
+    }
+  }
+  function pintarFormConservando() { pintarForm(); }
+
+  function alClic(e) {
+    const b = e.target.closest && e.target.closest('[data-cz]');
+    if (!b) return;
+    const a = b.dataset.cz;
+    if (a === 'cerrar') cerrar();
+    else if (a === 'manual') { e.preventDefault(); armar(null, null); }
+    else if (a === 'agregar') {
+      S.ops.push({ inc: true, nombre: '', monto: '', nivel: '', nivelManual: false, acabado: '', manual: true });
+      host.querySelector('#cz-ops').insertAdjacentHTML('beforeend', filaOP(S.ops[S.ops.length - 1], S.ops.length - 1));
+      refrescar();
+      const u = host.querySelectorAll('#cz-ops tr'); const l = u[u.length - 1]; if (l) l.querySelector('[data-f="nombre"]').focus();
+    }
+    else if (a === 'quitar') {
+      const i = +b.closest('tr').dataset.i;
+      S.ops.splice(i, 1);
+      host.querySelector('#cz-ops').innerHTML = S.ops.map(filaOP).join('');
+      refrescar();
+    }
+    else if (a === 'crear') crear();
+  }
+
+  // ── Crear ───────────────────────────────────────────────
+  async function crear() {
+    const err = m => { const x = host && host.querySelector('#cz-err'); if (x) x.textContent = m || ''; return false; };
+    err('');
+    const p = S.p, ops = S.ops.filter(o => o.inc), ex = S.dest.modo === 'existente' && S.dest.id;
+    if (!String(p.numero).trim()) return err('Falta el número de la cotización.');
+    if (!ex) {
+      if (!String(p.nombre).trim() && !String(p.cliente).trim()) return err('Falta el cliente.');
+      if (!String(p.nombre).trim()) return err('Falta el nombre del proyecto.');
+    }
+    if (ops.some(o => !String(o.nombre).trim())) return err('Hay una OP sin nombre.');
+    if (!ex && S.exist.some(x => x.mismoNumero) && !confirm('Esta cotización ya está en el portal. ¿Crear otro proyecto igualmente?')) return;
+    const sinNivel = ops.filter(o => o.nivel === '' || o.nivel == null).length;
+    if (sinNivel && !confirm(sinNivel + ' OP' + (sinNivel === 1 ? '' : 's') + ' sin nivel (falta el monto). ¿Crear de todos modos?')) return;
+
+    const fecha = v => v + 'T09:00:00.000Z';
+    const valores = {};
+    if (p.cierre) valores.cierre_de_venta = fecha(p.cierre);
+    if (p.entrega) valores.entrega_estimada = fecha(p.entrega);
+    if (String(p.coment).trim()) valores.comentarios_pendiente = String(p.coment).trim();
+    const payload = {
+      proyecto_id: ex ? S.dest.id : null,
+      forzar: !ex && S.exist.some(x => x.mismoNumero),
+      proyecto: { nombre: String(p.nombre).trim(), descripcion: String(p.ubic).trim(), prioridad: p.prioridad || null, valores },
+      cotizacion: { numero: String(p.numero).trim(), fecha: p.cierre || null },
+      ops: ops.map(o => ({ nombre: String(o.nombre).trim(), nivel: o.nivel === '' || o.nivel == null ? null : Number(o.nivel), acabado: String(o.acabado || '').trim() })),
+    };
+    const boton = host.querySelector('#cz-crear'), txt = boton.textContent;
+    boton.disabled = true; boton.textContent = 'Creando…';
+    let res;
+    try {
+      const r = await V.sb.rpc('crear_desde_cotizacion', { p: payload });
+      if (r.error) throw new Error(r.error.message);
+      res = r.data;
+    } catch (e) {
+      boton.disabled = false; boton.textContent = txt;
+      const m = String((e && e.message) || e);
+      return err(/crear_desde_cotizacion/.test(m) && /(not find|schema cache|does not exist)/i.test(m)
+        ? 'Falta correr 18_cotizaciones.sql en Supabase (el administrador de la base).' : m);
+    }
+    let aviso = '';
+    if (S.arch) {
+      boton.textContent = 'Guardando el PDF…';
+      try { await guardarPDF(res); }
+      catch (e) { aviso = ' Pero no pude guardar el PDF (' + ((e && e.message) || e) + '): súbelo desde la ficha del proyecto.'; }
+    }
+    const n = (res.ops || []).length;
+    cerrar(true);
+    V._toast((res.nuevo ? 'Proyecto creado' : 'OPs agregadas') + ' con ' + n + ' OP' + (n === 1 ? '' : 's') + '.' + aviso, !!aviso);
+    try { V.cargar(); } catch (e) { /* se actualiza solo */ }
+    if (typeof V.abrirFicha === 'function') { try { V.abrirFicha(res.proyecto_id); } catch (e) { /* sin ficha */ } }
+  }
+
+  async function guardarPDF(res) {
+    const f = S.arch, bucket = V.sb.storage.from('portal-adjuntos');
+    const ruta = res.proyecto_id + '/' + Date.now() + '-' + slugArchivo(f.name);
+    const s = await bucket.upload(ruta, f, { contentType: 'application/pdf', upsert: false });
+    if (s.error) throw new Error(s.error.message);
+    const a = await V.sb.from('adjuntos').insert({ item_id: res.proyecto_id, nombre: f.name, ruta, tipo_mime: 'application/pdf', tamano: f.size, subido_por: V.yo.id }).select('id').single();
+    if (a.error) { await bucket.remove([ruta]); throw new Error(a.error.message); }
+    await V.sb.from('cotizaciones').update({ adjunto_id: a.data.id }).eq('id', res.cotizacion_id);
+  }
+
+  window.WCCotizacion.abrir = abrir;
+})();
