@@ -373,6 +373,9 @@
   }
   const tope = () => (cfgNivel && cfgNivel.tope) || RANGOS_BASE.tope;
   const nivelCalc = m => (m === '' || m == null || isNaN(m)) ? '' : nivelPorMonto(Number(m), cfgNivel);
+  // El nivel sale del precio de UNA unidad: si la línea trae varias (p. ej. 2 puertas), se divide el total entre la cantidad
+  const base = (monto, cant) => (monto === '' || monto == null || isNaN(monto)) ? '' : (Number(cant) > 1 ? Number(monto) / Number(cant) : Number(monto));
+  const nivelOP = o => nivelCalc(base(o.monto, o.cant));
 
   // ── Estilo ──────────────────────────────────────────────
   const st = document.createElement('style');
@@ -507,7 +510,7 @@
     S.fuente = f ? f.name : null;
     S.arch = f && !S.excel ? f : null; S.paginas = d ? d.paginas : 0; S.datos = d; S.p = p;
     // El N.º de OP sigue la posición del ítem en la cotización (25294-01, -02…); se puede cambiar
-    S.ops = d ? d.items.map(i => ({ inc: true, sfx: String(i.pos).padStart(2, '0'), cant: i.cantidad || 1, nombre: i.nombre, monto: i.total == null ? '' : i.total, nivel: nivelCalc(i.total), nivelManual: false, acabado: i.acabado || '' }))
+    S.ops = d ? d.items.map(i => ({ inc: true, sfx: String(i.pos).padStart(2, '0'), cant: i.cantidad || 1, nombre: i.nombre, monto: i.total == null ? '' : i.total, nivel: nivelCalc(base(i.total, i.cantidad || 1)), nivelManual: false, acabado: i.acabado || '' }))
               : [{ inc: true, sfx: '01', cant: 1, nombre: '', monto: '', nivel: '', nivelManual: false, acabado: '', manual: true }];
     pintarForm();
     buscar();
@@ -522,7 +525,7 @@
       + '<td><input type="checkbox" data-f="inc"' + (o.inc ? ' checked' : '') + ' title="Crear esta OP"></td>'
       + '<td class="cz-noop"><span class="cz-pre"></span><input class="pf-in cz-sfx" type="text" data-f="sfx" value="' + esc(o.sfx) + '" maxlength="4" autocomplete="off" title="Número de la OP dentro de la cotización"></td>'
       + '<td><input class="pf-in" type="text" data-f="nombre" value="' + esc(o.nombre) + '" autocomplete="off"></td>'
-      + '<td class="cz-cant" title="Cantidad en la cotización">' + (o.cant > 1 ? '×' + esc(o.cant) : '') + '</td>'
+      + '<td class="cz-cant" title="Cantidad en la cotización">' + (o.cant > 1 ? '×' + esc(o.cant) + '<br><small>' + usd(base(o.monto, o.cant)) + ' c/u</small>' : '') + '</td>'
       + '<td><input class="pf-in cz-num" type="number" min="0" step="any" data-f="monto" value="' + esc(o.monto) + '"></td>'
       + '<td><input class="pf-in cz-niv" type="number" min="0" step="0.5" data-f="nivel" value="' + esc(o.nivel) + '" title="Sale de la tabla de rangos; puedes cambiarlo"><span class="cz-warn" hidden title="Pasa del tope de la tabla de rangos: se puso el nivel más alto">⚠</span></td>'
       + '<td><input class="pf-in" type="text" data-f="acabado" value="' + esc(o.acabado) + '" autocomplete="off"></td>'
@@ -552,7 +555,7 @@
       + lab('Comentarios / pendiente', inp('coment'), 'cz-solo-nuevo')
       + lab('Nombre del proyecto <small>se arma solo: CLIENTE / N.º / Arquitecto; puedes cambiarlo</small>', inp('nombre'), 'cz-3 cz-solo-nuevo')
       + '</div>'
-      + '<div class="cz-sec">OPs de la cotización <small>una por ítem; el nivel sale del precio y el acabado de la descripción</small></div>'
+      + '<div class="cz-sec">OPs de la cotización <small>una por ítem; el nivel sale del precio de una unidad (si hay varias, se divide entre la cantidad) y el acabado de la descripción</small></div>'
       + '<div class="cz-tabla-w"><table class="cz-tabla"><thead><tr><th></th><th>N.º OP</th><th>Nombre de la OP</th><th>Cant.</th><th>Monto USD <small>(total de la línea)</small></th><th>Nivel</th><th>Acabado</th><th></th></tr></thead><tbody id="cz-ops">'
       + S.ops.map(filaOP).join('') + '</tbody></table></div>'
       + '<p style="margin:10px 0 0"><button type="button" class="pv-btn-sec" data-cz="agregar">＋ Agregar OP</button><span class="cz-resumen" id="cz-resumen"></span></p>'
@@ -572,7 +575,7 @@
       const tr = filas[i]; if (!tr) return;
       tr.classList.toggle('off', !o.inc);
       tr.querySelector('.cz-pre').textContent = num + '-';
-      tr.querySelector('.cz-warn').hidden = !(Number(o.monto) > tope());
+      tr.querySelector('.cz-warn').hidden = !(Number(base(o.monto, o.cant)) > tope());
     });
     const inc = S.ops.filter(o => o.inc), suma = inc.reduce((s, o) => s + (Number(o.monto) || 0), 0);
     const sub = S.datos && S.datos.totales && S.datos.totales.subtotal;
@@ -668,10 +671,10 @@
     if (f === 'nombre' || f === 'acabado' || f === 'sfx') o[f] = t.value;
     else if (f === 'monto') {
       o.monto = t.value;
-      if (!o.nivelManual) { o.nivel = nivelCalc(o.monto); tr.querySelector('[data-f="nivel"]').value = o.nivel; }
+      if (!o.nivelManual) { o.nivel = nivelOP(o); tr.querySelector('[data-f="nivel"]').value = o.nivel; }
     } else if (f === 'nivel') {
       o.nivel = t.value; o.nivelManual = t.value !== '';
-      if (!o.nivelManual) { o.nivel = nivelCalc(o.monto); t.value = o.nivel; }
+      if (!o.nivelManual) { o.nivel = nivelOP(o); t.value = o.nivel; }
     }
     refrescar();
   }
