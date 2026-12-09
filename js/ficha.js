@@ -236,10 +236,10 @@
     const filas = lista.map(c => {
       const v = (it.valores || {})[c.clave];
       return `<div class="fi-campo" data-k="${esc(c.clave)}">
-        <span class="fi-cn" title="${esc(c.area || '')}"><i>${ICONO[c.tipo] || '·'}</i>${esc(c.nombre)}</span>
+        <span class="fi-cn ${adminAjustes() ? 'fi-cn-ed' : ''}" title="${adminAjustes() ? 'Editar este campo' : esc(c.area || '')}" ${adminAjustes() ? 'data-ed="campo" data-k="' + esc(c.clave) + '"' : ''}><i>${ICONO[c.tipo] || '·'}</i>${esc(c.nombre)}</span>
         <span class="fi-cv">${control(c, v, ed)}</span></div>`;
     }).join('');
-    return `<div class="fi-sec"><div class="fi-sec-t">Campos${adminAjustes() ? '<button class="ed-lapiz" data-fi="editar-campos" title="Editar, agregar o quitar campos">✎ Editar campos</button>' : ''}</div>${filas || '<div class="fi-vacio">Sin campos</div>'}</div>`;
+    return `<div class="fi-sec"><div class="fi-sec-t">Campos${adminAjustes() ? '<button class="ed-lapiz" data-ed="campo-nuevo" title="Crear un campo personalizado nuevo">＋ Campo</button>' : ''}</div>${filas || '<div class="fi-vacio">Sin campos</div>'}</div>`;
   }
 
   function control(c, v, ed) {
@@ -391,16 +391,22 @@
 
   function cerrarMenus() { document.querySelectorAll('.fi-menu').forEach(m => m.remove()); }
 
-  function menu(ancla, items, cuando) {
+  // pie (opcional, solo administradores): un botón al final de la lista que lleva a editarla en Ajustes
+  function menu(ancla, items, cuando, pie) {
     cerrarMenus();
     const m = document.createElement('div');
     m.className = 'fi-menu';
-    m.innerHTML = items.length ? items.map(x => `<button data-v="${esc(x.v)}">${x.h}</button>`).join('') : '<div class="fi-vacio" style="padding:8px 12px">Nada que elegir</div>';
+    m.innerHTML = (items.length ? items.map(x => `<button data-v="${esc(x.v)}">${x.h}</button>`).join('') : '<div class="fi-vacio" style="padding:8px 12px">Nada que elegir</div>')
+      + (pie ? `<div class="fi-pie"><button data-pie="1">${esc(pie.txt)}</button></div>` : '');
     document.body.appendChild(m);
     const r = ancla.getBoundingClientRect();
     m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px';
     m.style.top = (r.bottom + 4 + m.offsetHeight > innerHeight ? Math.max(8, r.top - m.offsetHeight - 4) : r.bottom + 4) + 'px';
-    m.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { cerrarMenus(); cuando(b.dataset.v); } });
+    m.addEventListener('click', e => {
+      if (e.target.closest('[data-pie]')) { cerrarMenus(); pie.fn(); return; }
+      const b = e.target.closest('[data-v]');
+      if (b) { cerrarMenus(); cuando(b.dataset.v); }
+    });
     setTimeout(() => document.addEventListener('mousedown', fuera, true), 0);
     function fuera(e) { if (!m.contains(e.target)) { cerrarMenus(); document.removeEventListener('mousedown', fuera, true); } }
   }
@@ -428,6 +434,8 @@
   let _tAsig;
   const ED = V.ed = {
     aviso, menu, dia9,
+    // Botón de pie para las listas (solo administradores): "＋ Agregar / editar …" abre Ajustes en ese sitio
+    pie: (txt, opciones) => (adminAjustes() ? { txt, fn: () => V.editarAjustes(opciones) } : null),
     guardar: (id, cambios) => V.sb.from('items').update(cambios).eq('id', id),
     async valor(id, clave, valor) {
       const r = await V.sb.from('items').select('valores').eq('id', id).single();      // se lee de nuevo para no pisar lo de otros
@@ -446,12 +454,14 @@
       if (r.error) { aviso(r.error.message, true); return; }
       const act = new Set(r.data.map(x => x.usuario_id));
       const todos = [...V.usuarios.values()].sort((x, y) => x.nombre.localeCompare(y.nombre));
+      const pie = ED.pie('＋ Agregar / editar personas', { tab: 'personas' });
       cerrarMenus();
       const m = document.createElement('div');
       m.className = 'fi-menu';
       const pintarLista = () => {
         const sc = m.scrollTop;
-        m.innerHTML = todos.map(u => `<button data-v="${esc(u.id)}" class="${act.has(u.id) ? 'on' : ''}">${avatar(u.id)} <span>${esc(u.nombre)}</span><span class="fi-ck">${act.has(u.id) ? '✓' : ''}</span></button>`).join('');
+        m.innerHTML = todos.map(u => `<button data-v="${esc(u.id)}" class="${act.has(u.id) ? 'on' : ''}">${avatar(u.id)} <span>${esc(u.nombre)}</span><span class="fi-ck">${act.has(u.id) ? '✓' : ''}</span></button>`).join('')
+          + (pie ? `<div class="fi-pie"><button data-pie="1">${esc(pie.txt)}</button></div>` : '');
         m.scrollTop = sc;
       };
       pintarLista();
@@ -460,6 +470,7 @@
       m.style.left = Math.max(8, Math.min(a.left, innerWidth - m.offsetWidth - 8)) + 'px';
       m.style.top = (a.bottom + 4 + m.offsetHeight > innerHeight ? Math.max(8, a.top - m.offsetHeight - 4) : a.bottom + 4) + 'px';
       m.addEventListener('click', async e => {
+        if (e.target.closest('[data-pie]')) { cerrarMenus(); pie.fn(); return; }
         const b = e.target.closest('[data-v]');
         if (!b) return;
         const uid = b.dataset.v, quita = act.has(uid);
@@ -560,7 +571,7 @@
     else if (a === 'menu-estado') {
       const it = F.d.it;
       const lista = F.d.estados.filter(x => x.aplica === it.tipo && x.activo).sort((x, y) => x.orden - y.orden);
-      menu(b, lista.map(x => ({ v: x.clave, h: `<span class="pv-pill" style="background:${esc(x.color)}">${esc(x.nombre)}</span>` })), v => { if (v !== it.estado) guardar({ estado: v }); });
+      menu(b, lista.map(x => ({ v: x.clave, h: `<span class="pv-pill" style="background:${esc(x.color)}">${esc(x.nombre)}</span>` })), v => { if (v !== it.estado) guardar({ estado: v }); }, ED.pie('＋ Agregar / editar estados', { tab: 'estados', aplica: it.tipo }));
     }
     else if (a === 'siguiente') { const s = siguiente(F.d.it); if (s) guardar({ estado: s.clave }); }
     else if (a === 'menu-asignar') ED.menuAsignar(b, F.id);
