@@ -1,0 +1,192 @@
+// ─────────────────────────────────────────────────────────────
+// js/edicion.js — Editar estados, campos, personas y colores desde la
+// misma bitácora (solo administradores), como en ClickUp.
+//
+// Pone un lápiz ✎ junto a cada estado y a cada columna de campo, y unos
+// botones en la barra. Todos abren el mismo cajón de ajustes encima de la
+// tabla, sin salir de la página. El cajón es el mismo código de la pantalla
+// de Ajustes del portal (admin.js), cargado cuando se necesita.
+// Quién puede cambiar algo lo decide la base (RLS), no esta pantalla: si no
+// eres administrador no ves nada de esto, y aunque lo vieras la base lo
+// rechaza.
+//
+// Necesita proyectos.js (y ficha.js, si está) cargados antes.
+// ─────────────────────────────────────────────────────────────
+(function () {
+  const V = typeof VistaProyectos !== 'undefined' ? VistaProyectos : null;
+  if (!V || typeof V.dibujar !== 'function') return;
+
+  const PORTAL_URL = 'https://wood-concept-bitacoras.vercel.app';
+  const VERSION = '1';                                  // súbelo si cambias admin.js o admin.css para saltarse la caché
+
+  let host = null, raiz = null, cargando = null, esperaCambio;
+
+  const esAdmin = () => !!(V.yo && V.yo.es_admin);
+
+  // ── Estilo de los lápices y botones (van en la página, no en el cajón) ──
+  const st = document.createElement('style');
+  st.textContent = `
+    .ed-lapiz { border: 0; background: none; color: #7a7068; cursor: pointer; opacity: 0; font-size: 13px; padding: 2px 6px; border-radius: 6px; vertical-align: middle; }
+    .ed-lapiz:hover { background: #efe9e1; color: #2b2622; }
+    .pv-fila-grupo:hover .ed-lapiz, th:hover .ed-lapiz, .fi-props .ed-lapiz, .fi-sec-t .ed-lapiz, .ed-lapiz:focus { opacity: 1; }
+    @media (hover: none) { .ed-lapiz { opacity: .6; } }
+    .ed-barra { display: inline-flex; gap: 6px; margin-left: 4px; }
+    .ed-lapiz-txt { opacity: 1; font: 500 12px 'DM Sans', sans-serif; margin-left: 8px; }`;
+  document.head.appendChild(st);
+
+  // ── El cajón ────────────────────────────────────────────
+
+  function armar() {
+    host = document.createElement('div');
+    host.id = 'ed-host';
+    host.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:none';
+    raiz = host.attachShadow({ mode: 'open' });
+    raiz.innerHTML = `
+      <link rel="stylesheet" href="${PORTAL_URL}/css/admin.css?v=${VERSION}">
+      <style>
+        :host { all: initial; }
+        * { box-sizing: border-box; }
+        .raiz { --fondo: #f6f3ee; --tinta: #2b2622; --suave: #7a7068; --borde: #e6dfd5; --blanco: #fff; --madera: #8a5a3b; --rojo: #b3261e; --verde: #2e7d5b; --radio: 14px;
+                --sombra: 0 1px 2px rgba(43,38,34,.06), 0 6px 20px rgba(43,38,34,.06);
+                position: fixed; inset: 0; font-family: 'DM Sans', system-ui, sans-serif; color: var(--tinta); font-size: 14px; -webkit-font-smoothing: antialiased; }
+        .escudo { position: absolute; inset: 0; background: rgba(20,16,12,.38); }
+        .cajon { position: absolute; top: 0; right: 0; bottom: 0; width: min(1120px, 100vw); background: var(--fondo); box-shadow: -12px 0 40px rgba(0,0,0,.22); display: flex; flex-direction: column; }
+        .cajon-cab { display: flex; align-items: center; gap: 10px; padding: 12px 20px; background: var(--blanco); border-bottom: 1px solid var(--borde); }
+        .cajon-cab b { font-family: 'DM Serif Display', serif; font-weight: 400; font-size: 20px; }
+        .cajon-cab .esp { flex: 1; }
+        .cajon-cab small { color: var(--suave); }
+        .cerrar { border: 0; background: none; font-size: 18px; cursor: pointer; color: var(--suave); padding: 4px 8px; border-radius: 8px; }
+        .cerrar:hover { background: #efe9e1; color: var(--tinta); }
+        .cajon-cuerpo { flex: 1; overflow: auto; }
+        .ajustes { padding: 16px 24px 48px; }
+        .avatar { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #fff; font-weight: 600; font-size: 13px; background: var(--madera); }
+        .aviso { background: #fbf3e4; border: 1px solid #efd9a8; color: #6b4e0f; border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; line-height: 1.5; }
+        .carga { padding: 60px 20px; text-align: center; color: var(--suave); }
+        @media (max-width: 760px) { .ajustes { padding: 12px 12px 40px; } }
+      </style>
+      <div class="raiz">
+        <div class="escudo" id="escudo"></div>
+        <aside class="cajon" role="dialog" aria-label="Ajustes">
+          <header class="cajon-cab"><b>Ajustes</b><small>Se guarda al instante</small><span class="esp"></span><button class="cerrar" id="cerrar" title="Cerrar (Esc)">✕</button></header>
+          <div class="cajon-cuerpo"><main class="ajustes">
+            <nav id="tabs" class="tabs"></nav><div id="aviso" class="aviso" hidden></div>
+            <section id="vista"><div class="carga">Abriendo ajustes…</div></section>
+          </main></div>
+        </aside>
+        <div id="fx"></div>
+      </div>`;
+    document.body.appendChild(host);
+    raiz.getElementById('escudo').addEventListener('mousedown', cerrar);
+    raiz.getElementById('cerrar').addEventListener('click', cerrar);
+  }
+
+  function cargarCodigo() {
+    if (window.PortalAjustes) return Promise.resolve();
+    if (cargando) return cargando;
+    cargando = new Promise((ok, mal) => {
+      window.__PORTAL_EMB = { raiz, sb: V.sb, yo: V.yo, alCambiar, listo: ok };
+      const s = document.createElement('script');
+      s.src = PORTAL_URL + '/js/admin.js?v=' + VERSION;
+      s.onerror = () => { cargando = null; mal(new Error('No se pudo cargar el editor. Revisa el internet.')); };
+      document.body.appendChild(s);
+    });
+    return cargando;
+  }
+
+  async function abrir(o) {
+    if (!esAdmin()) return;
+    if (!host) armar();
+    host.style.display = 'block';
+    window.__edAbierto = true;
+    try {
+      await cargarCodigo();
+      await window.PortalAjustes.abrir(o || {});
+    } catch (e) {
+      raiz.getElementById('vista').innerHTML = '<div class="carga">' + String(e.message || e).replace(/</g, '&lt;') + '</div>';
+    }
+  }
+
+  function cerrar() {
+    if (!host) return;
+    host.style.display = 'none';
+    window.__edAbierto = false;
+    clearTimeout(esperaCambio);
+    if (hayCambios) { hayCambios = false; refrescar(); }
+  }
+
+  // Lo que se cambia en el cajón se ve en la tabla de atrás
+  let hayCambios = false;
+  function alCambiar() { hayCambios = true; }
+  function refrescar() {
+    if (V.visible) V.cargar();
+    if (typeof V.refrescarFicha === 'function') V.refrescarFicha();
+  }
+
+  // Esc cierra el cajón (si no hay un cuadro o paleta abierto dentro)
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !window.__edAbierto) return;
+    if (raiz && raiz.querySelector('.modal, .paleta')) return;
+    e.stopPropagation(); cerrar();
+  }, true);
+
+  // ── Lápices en la tabla (solo administradores) ──────────
+
+  function lapiz(tipo, titulo, txt) {
+    const b = document.createElement('button');
+    b.className = 'ed-lapiz' + (txt ? ' ed-lapiz-txt' : '');
+    b.dataset.ed = tipo;
+    b.title = titulo;
+    b.type = 'button';
+    b.textContent = txt || '✎';
+    return b;
+  }
+
+  function decorar() {
+    if (!esAdmin() || !V.raiz) return;
+    // junto a cada estado (cabecera de grupo)
+    for (const g of V.raiz.querySelectorAll('.pv-fila-grupo .pv-grupo-btn')) {
+      if (g.parentNode.querySelector('.ed-lapiz')) continue;
+      g.after(lapiz('estados', 'Editar los estados (nombre, color, orden…)'));
+    }
+    // junto a cada columna de campo personalizado
+    for (const th of V.raiz.querySelectorAll('th .pv-th[data-orden]')) {
+      if (!V.campos.has(th.dataset.orden) || th.parentNode.querySelector('.ed-lapiz')) continue;
+      th.after(lapiz('campos', 'Editar este campo personalizado'));
+    }
+    // botones en la barra
+    const barra = V.raiz.querySelector('.pv-barra');
+    if (barra && !barra.querySelector('.ed-barra')) {
+      const c = document.createElement('span');
+      c.className = 'ed-barra';
+      c.innerHTML = '<button class="pv-btn-sec" data-ed="campo-nuevo" title="Crear un campo personalizado">＋ Campo</button>'
+        + '<button class="pv-btn-sec" data-ed="personas" title="Personas y permisos">👥 Personas</button>'
+        + '<button class="pv-btn-sec" data-ed="mas" title="Colores, feriados, plazos y más">⚙ Ajustes</button>';
+      const r = barra.querySelector('#pv-recargar');
+      if (r) r.before(c); else barra.appendChild(c);
+    }
+  }
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('[data-ed], [data-fi="editar-estados"], [data-fi="editar-campos"]');
+    if (!b || !esAdmin()) return;
+    const t = b.dataset.ed || (b.dataset.fi === 'editar-estados' ? 'estados' : 'campos');
+    e.preventDefault(); e.stopPropagation();
+    if (t === 'estados') {
+      const panel = b.closest('.fi-panel');                       // desde la ficha: los estados del tipo que se está viendo
+      abrir({ tab: 'estados', aplica: panel && panel.querySelector('.fi-tipo').textContent === 'OP' ? 'op' : 'proyecto' });
+    }
+    else if (t === 'campos') abrir({ tab: 'campos' });
+    else if (t === 'campo-nuevo') abrir({ tab: 'campos', nuevo: 'campo' });
+    else if (t === 'personas') abrir({ tab: 'personas' });
+    else if (t === 'mas') abrir({ tab: 'mas' });
+  }, true);
+
+  const dibujarOriginal = V.dibujar;
+  V.dibujar = function () {
+    const r = dibujarOriginal.apply(this, arguments);
+    try { decorar(); } catch (e) { console.warn('edicion:', e); }
+    return r;
+  };
+
+  V.editarAjustes = abrir;
+})();
