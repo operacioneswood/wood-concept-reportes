@@ -70,6 +70,8 @@
   const fmt = v => (v ? V._fecha(v) : 'ninguna');
   const corto = (s, n) => V._corto(s, n);
 
+  const adminAjustes = () => !!(V.yo && V.yo.es_admin && typeof V.editarAjustes === 'function');   // ✎ para editar estados y campos (solo admin)
+
   function editable() { return F.d.oficial && V.nivel === 'editar'; }
 
   let _toastT;
@@ -120,7 +122,7 @@
   }
 
   const teclaGlobal = e => {
-    if (e.key !== 'Escape' || !F) return;
+    if (e.key !== 'Escape' || !F || window.__edAbierto) return;      // con el cajón de ajustes encima, Esc es del cajón
     if (document.querySelector('.fi-menu')) { cerrarMenus(); e.stopPropagation(); return; }
     e.stopPropagation(); cerrar();
   };
@@ -200,7 +202,7 @@
     const p = PV_PRIORIDAD[it.prioridad];
     return `<div class="fi-props">
       <div class="fi-p"><span class="fi-pl">Estado</span><span class="fi-pv">
-        ${ed ? `<button class="fi-sel" data-fi="menu-estado">${pill(it.tipo, it.estado)} <span class="fi-flecha">▾</span></button>` : pill(it.tipo, it.estado)}
+        ${ed ? `<button class="fi-sel" data-fi="menu-estado">${pill(it.tipo, it.estado)} <span class="fi-flecha">▾</span></button>` : pill(it.tipo, it.estado)}${adminAjustes() ? '<button class="ed-lapiz" data-fi="editar-estados" title="Editar los estados (nombre, color, orden…)">✎</button>' : ''}
         ${sig ? `<button class="fi-sig" data-fi="siguiente" title="Pasar a ${esc(sig.nombre)}">▶ ${esc(sig.nombre)}</button>` : ''}
       </span></div>
       <div class="fi-p"><span class="fi-pl">Asignados</span><span class="fi-pv">${asig || '<span class="fi-vacio">Nadie</span>'}${ed ? '<button class="fi-mas" data-fi="menu-asignar" title="Asignar">＋</button>' : ''}</span></div>
@@ -233,7 +235,7 @@
         <span class="fi-cn" title="${esc(c.area || '')}"><i>${ICONO[c.tipo] || '·'}</i>${esc(c.nombre)}</span>
         <span class="fi-cv">${control(c, v, ed)}</span></div>`;
     }).join('');
-    return `<div class="fi-sec"><div class="fi-sec-t">Campos</div>${filas || '<div class="fi-vacio">Sin campos</div>'}</div>`;
+    return `<div class="fi-sec"><div class="fi-sec-t">Campos${adminAjustes() ? '<button class="ed-lapiz" data-fi="editar-campos" title="Editar, agregar o quitar campos">✎ Editar campos</button>' : ''}</div>${filas || '<div class="fi-vacio">Sin campos</div>'}</div>`;
   }
 
   function control(c, v, ed) {
@@ -606,4 +608,5 @@
   setInterval(() => { if (V.visible && !document.hidden && V.yo) contarAvisos().catch(() => {}); }, 60000);
 
   V.abrirFicha = abrir;
+  V.refrescarFicha = () => { if (F) recargar().catch(() => {}); };     // lo usa el cajón de ajustes al cerrar
 })();
