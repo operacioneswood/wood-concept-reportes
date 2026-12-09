@@ -1,0 +1,609 @@
+// ─────────────────────────────────────────────────────────────
+// js/ficha.js — Ficha del proyecto / OP (como la tarea de ClickUp) y campana
+//
+// Al tocar el nombre de un proyecto u OP se abre la ficha:
+//   izquierda: estado, asignados, fechas, prioridad, etiquetas, descripción,
+//              todos los campos personalizados, subtareas y adjuntos
+//   derecha:   historial de movimientos y chat (comentarios con @menciones)
+// La campana (arriba) muestra los avisos: menciones, comentarios en lo que
+// sigues, asignaciones y cambios de estado.
+//
+// Todo se guarda con los permisos de la base: si no te toca editar algo, la
+// base lo rechaza y aquí sale el motivo.
+// Mientras ClickUp sea el sistema oficial (config.portal_oficial = false) la
+// ficha es de solo lectura, salvo el chat.
+//
+// Necesita proyectos.js cargado antes. Si algo falla, Proyectos sigue igual.
+// ─────────────────────────────────────────────────────────────
+(function () {
+  const V = typeof VistaProyectos !== 'undefined' ? VistaProyectos : null;   // es una const global, no está en window
+  if (!V || typeof V.dibujar !== 'function') return;
+
+  const esc = s => V._esc(s);
+  const ICONO = { fecha: '📅', texto: 'T', texto_largo: '¶', numero: '#', desplegable: '▾', casilla: '☑', adjunto: '📎', emoji: '★' };
+  const CLICKUP = id => 'https://app.clickup.com/t/' + encodeURIComponent(id);
+  const dia9 = d => d + 'T09:00:00.000Z';                 // misma hora que usa ClickUp para las fechas sin hora
+
+  let F = null;            // la ficha abierta
+  let campana = { n: 0, lista: null, abierta: false };
+
+  // ── Lectura ─────────────────────────────────────────────
+
+  async function leer(id) {
+    const sb = V.sb;
+    const r = await Promise.all([
+      sb.from('items').select('*').eq('id', id).maybeSingle(),
+      sb.from('item_asignados').select('usuario_id').eq('item_id', id),
+      sb.from('comentarios').select('*').eq('item_id', id).order('creado_en'),
+      sb.from('actividad').select('*').eq('item_id', id).order('creado_en').order('id'),
+      sb.from('adjuntos').select('*').eq('item_id', id).order('subido_en'),
+      sb.from('seguidores').select('usuario_id').eq('item_id', id),
+      sb.from('items').select('id,tipo,nombre,estado,prioridad,fecha_limite').eq('padre_id', id).order('nombre'),
+      sb.from('campos').select('clave,nombre,tipo,opciones,config,area,aplica,orden,activo').eq('activo', true).order('orden'),
+      sb.from('estados').select('aplica,clave,nombre,color,orden,tipo,activo').order('orden'),
+      sb.from('config').select('valor').eq('clave', 'portal_oficial').maybeSingle(),
+    ]);
+    const [it, asg, com, act, adj, seg, sub, camp, est, cfg] = r;
+    const err = [it, asg, com, act, adj, seg, sub, camp, est].find(x => x.error);
+    if (err) throw err.error;
+    if (!it.data) throw new Error('No se encontró el ítem o no tienes acceso.');
+    let padre = null;
+    if (it.data.padre_id) {
+      const p = await sb.from('items').select('id,nombre').eq('id', it.data.padre_id).maybeSingle();
+      padre = p.data || null;
+    }
+    return {
+      it: it.data, asignados: asg.data.map(x => x.usuario_id), com: com.data, act: act.data, adj: adj.data,
+      seguidores: seg.data.map(x => x.usuario_id), sub: sub.data, campos: camp.data, estados: est.data, padre,
+      oficial: cfg.data ? cfg.data.valor === true : false,
+    };
+  }
+
+  // ── Ayudas ──────────────────────────────────────────────
+
+  const U = id => V.usuarios.get(id);
+  const nombreU = id => (U(id) || {}).nombre || 'Alguien';
+  const campoDe = k => (F.d.campos.find(c => c.clave === k) || V.campos.get(k) || null);
+  const estadoDe = (aplica, clave) => F.d.estados.find(e => e.aplica === aplica && e.clave === clave) || { nombre: String(clave || '').toUpperCase(), color: '#87909e', tipo: 'activo', orden: 999 };
+  const pill = (aplica, clave) => { const e = estadoDe(aplica, clave); return `<span class="pv-pill" style="background:${esc(e.color)}">${esc(e.nombre)}</span>`; };
+  const avatar = (id, extra) => { const u = U(id); return u ? `<span class="pv-avatar ${extra || ''}" style="background:${esc(u.color || '#8a5a3b')}" title="${esc(u.nombre)}">${esc(u.iniciales || u.nombre.slice(0, 2).toUpperCase())}</span>` : ''; };
+  const fmt = v => (v ? V._fecha(v) : 'ninguna');
+  const corto = (s, n) => V._corto(s, n);
+
+  function editable() { return F.d.oficial && V.nivel === 'editar'; }
+
+  let _toastT;
+  function aviso(txt, mal) {
+    let t = document.querySelector('.fi-toast');
+    if (!t) { t = document.createElement('div'); t.className = 'fi-toast'; document.body.appendChild(t); }
+    t.textContent = txt; t.classList.toggle('mal', !!mal); t.hidden = false;
+    clearTimeout(_toastT); _toastT = setTimeout(() => { t.hidden = true; }, mal ? 6000 : 2200);
+  }
+
+  // ── Abrir / cerrar ──────────────────────────────────────
+
+  async function abrir(id) {
+    cerrarMenus();
+    if (!F) {
+      const fondo = document.createElement('div');
+      fondo.className = 'fi-fondo';
+      fondo.innerHTML = '<div class="fi-panel" role="dialog" aria-modal="true"></div>';
+      document.body.appendChild(fondo);
+      document.body.classList.add('fi-abierta');
+      fondo.addEventListener('mousedown', e => { if (e.target === fondo) cerrar(); });
+      fondo.addEventListener('click', clic);
+      fondo.addEventListener('change', cambio);
+      fondo.addEventListener('keydown', teclaFicha);
+      fondo.addEventListener('input', entrada);
+      F = { fondo, panel: fondo.firstChild, id, d: null, filtro: 'todo', borrador: '', menciones: new Map() };
+    } else {
+      F.id = id; F.borrador = ''; F.menciones = new Map();
+    }
+    F.panel.innerHTML = '<div class="fi-cargando">Abriendo…</div>';
+    try {
+      F.d = await leer(id);
+    } catch (e) {
+      F.panel.innerHTML = `<div class="fi-cargando">No se pudo abrir: ${esc(e.message || e)}<br><button class="pv-btn" data-fi="cerrar">Cerrar</button></div>`;
+      return;
+    }
+    pintar();
+    const t = F.panel.querySelector('.fi-linea');
+    if (t) t.scrollTop = t.scrollHeight;
+  }
+
+  function cerrar() {
+    if (!F) return;
+    cerrarMenus();
+    F.fondo.remove();
+    document.body.classList.remove('fi-abierta');
+    F = null;
+  }
+
+  const teclaGlobal = e => {
+    if (e.key !== 'Escape' || !F) return;
+    if (document.querySelector('.fi-menu')) { cerrarMenus(); e.stopPropagation(); return; }
+    e.stopPropagation(); cerrar();
+  };
+  document.addEventListener('keydown', teclaGlobal, true);
+
+  async function recargar(soloIzq) {
+    if (!F) return;
+    const borrador = F.panel.querySelector('.fi-caja textarea');
+    if (borrador) F.borrador = borrador.value;
+    F.d = await leer(F.id);
+    pintar();
+    refrescarTabla();
+  }
+
+  let _tTabla;
+  function refrescarTabla() {                // la tabla de atrás se actualiza sola
+    clearTimeout(_tTabla);
+    _tTabla = setTimeout(() => { if (V.visible) V.cargar(); }, 600);
+  }
+
+  // ── Pintar ──────────────────────────────────────────────
+
+  function pintar() {
+    const d = F.d, it = d.it;
+    const esOp = it.tipo === 'op';
+    const ed = editable();
+    const prev = F.panel.querySelector('.fi-izq');
+    const scrollIzq = prev ? prev.scrollTop : 0;
+    const prevL = F.panel.querySelector('.fi-linea');
+    const scrollDer = prevL ? prevL.scrollTop : null;
+    const bajo = prevL ? prevL.scrollHeight - prevL.scrollTop - prevL.clientHeight < 40 : true;
+
+    F.panel.innerHTML = `
+      <div class="fi-izq">
+        <div class="fi-cab">
+          <span class="fi-tipo">${esOp ? 'OP' : 'Proyecto'}</span>
+          ${d.padre ? `<a class="fi-padre" href="#" data-fi="abrir" data-id="${esc(d.padre.id)}" title="Abrir el proyecto">↰ ${esc(corto(d.padre.nombre, 42))}</a>` : ''}
+          ${d.sub.length ? `<span class="fi-cnt" title="Subtareas">⤷ ${d.sub.length}</span>` : ''}
+          ${d.adj.length ? `<span class="fi-cnt" title="Adjuntos">📎 ${d.adj.length}</span>` : ''}
+          <span class="fi-esp"></span>
+          <a class="fi-enlace" href="${CLICKUP(it.id)}" target="_blank" rel="noopener">Abrir en ClickUp ↗</a>
+          <button class="fi-x" data-fi="cerrar" title="Cerrar (Esc)">✕</button>
+        </div>
+        ${!ed ? `<div class="fi-lectura">${d.oficial ? 'Tu usuario solo puede ver este ítem.' : 'Solo lectura: ClickUp sigue siendo el sistema oficial. Aquí puedes ver todo y usar el chat.'}</div>` : ''}
+        ${ed ? `<input class="fi-titulo-in" data-fi-campo="nombre" value="${esc(it.nombre)}">` : `<h2 class="fi-titulo">${esc(it.nombre)}</h2>`}
+        ${props(d, it, esOp, ed)}
+        <div class="fi-sec">
+          <div class="fi-sec-t">Descripción</div>
+          ${ed ? `<textarea class="fi-desc" data-fi-campo="descripcion" rows="3" placeholder="Añade una descripción…">${esc(it.descripcion || '')}</textarea>`
+               : (it.descripcion ? `<div class="fi-desc-v">${esc(it.descripcion)}</div>` : '<div class="fi-vacio">Sin descripción</div>')}
+        </div>
+        ${campos(d, it, ed)}
+        ${subtareas(d)}
+        ${adjuntos(d)}
+      </div>
+      <div class="fi-der">
+        <div class="fi-der-cab">
+          <b>Actividad</b>
+          <span class="fi-filtros">${[['todo', 'Todo'], ['com', 'Chat'], ['act', 'Cambios']].map(([k, t]) => `<button class="fi-chip ${F.filtro === k ? 'on' : ''}" data-fi="filtro" data-k="${k}">${t}</button>`).join('')}</span>
+          <button class="fi-sigue ${d.seguidores.includes(V.yo.id) ? 'on' : ''}" data-fi="seguir" title="${d.seguidores.includes(V.yo.id) ? 'Dejar de seguir' : 'Seguir: te avisan de los comentarios y cambios'}">🔔 ${d.seguidores.length}</button>
+        </div>
+        <div class="fi-linea">${linea(d)}</div>
+        <div class="fi-caja">
+          <div class="fi-sug" hidden></div>
+          <textarea rows="2" placeholder="Escribe un comentario. Usa @ para mencionar a alguien…">${esc(F.borrador)}</textarea>
+          <div class="fi-caja-pie"><span class="fi-ayuda">Ctrl + Enter para enviar</span><button class="pv-btn fi-enviar" data-fi="enviar">Enviar</button></div>
+        </div>
+      </div>`;
+    F.panel.querySelector('.fi-izq').scrollTop = scrollIzq;
+    const l = F.panel.querySelector('.fi-linea');
+    if (l) l.scrollTop = scrollDer == null || bajo ? l.scrollHeight : scrollDer;
+  }
+
+  function props(d, it, esOp, ed) {
+    const sig = esOp && ed ? siguiente(it) : null;
+    const asig = d.asignados.map(id => `<span class="fi-persona">${avatar(id)}<span>${esc(nombreU(id))}</span>${ed ? `<button class="fi-q" data-fi="desasignar" data-id="${esc(id)}" title="Quitar">✕</button>` : ''}</span>`).join('');
+    const p = PV_PRIORIDAD[it.prioridad];
+    return `<div class="fi-props">
+      <div class="fi-p"><span class="fi-pl">Estado</span><span class="fi-pv">
+        ${ed ? `<button class="fi-sel" data-fi="menu-estado">${pill(it.tipo, it.estado)} <span class="fi-flecha">▾</span></button>` : pill(it.tipo, it.estado)}
+        ${sig ? `<button class="fi-sig" data-fi="siguiente" title="Pasar a ${esc(sig.nombre)}">▶ ${esc(sig.nombre)}</button>` : ''}
+      </span></div>
+      <div class="fi-p"><span class="fi-pl">Asignados</span><span class="fi-pv">${asig || '<span class="fi-vacio">Nadie</span>'}${ed ? '<button class="fi-mas" data-fi="menu-asignar" title="Asignar">＋</button>' : ''}</span></div>
+      <div class="fi-p"><span class="fi-pl">Fechas</span><span class="fi-pv">
+        ${ed ? `<input type="date" data-fi-campo="fecha_inicio" value="${it.fecha_inicio ? V._dia(it.fecha_inicio) : ''}"> → <input type="date" data-fi-campo="fecha_limite" value="${it.fecha_limite ? V._dia(it.fecha_limite) : ''}">`
+             : `${it.fecha_inicio ? fmt(it.fecha_inicio) : '<span class="fi-vacio">Inicio</span>'} → <span class="${it.fecha_limite ? V._claseVence(it, it.fecha_limite) : ''}">${it.fecha_limite ? fmt(it.fecha_limite) : '<span class="fi-vacio">Fecha límite</span>'}</span>`}
+      </span></div>
+      <div class="fi-p"><span class="fi-pl">Prioridad</span><span class="fi-pv">
+        ${ed ? `<select data-fi-campo="prioridad"><option value="">Ninguna</option>${Object.entries(PV_PRIORIDAD).map(([k, x]) => `<option value="${k}" ${it.prioridad === k ? 'selected' : ''}>${esc(x.t)}</option>`).join('')}</select>`
+             : (p ? `<span class="pv-prioridad"><span class="pv-bandera" style="color:${p.c}">⚑</span>${esc(p.t)}</span>` : '<span class="fi-vacio">Ninguna</span>')}
+      </span></div>
+      <div class="fi-p"><span class="fi-pl">Etiquetas</span><span class="fi-pv">
+        ${(it.etiquetas || []).map(t => `<span class="pv-etiqueta">${esc(t)}${ed ? `<button class="fi-q" data-fi="quitar-etq" data-t="${esc(t)}">✕</button>` : ''}</span>`).join('')}
+        ${ed ? '<input class="fi-etq" data-fi="nueva-etq" placeholder="＋ etiqueta" maxlength="30">' : (!(it.etiquetas || []).length ? '<span class="fi-vacio">Ninguna</span>' : '')}
+      </span></div>
+    </div>`;
+  }
+
+  function siguiente(it) {
+    const lista = F.d.estados.filter(e => e.aplica === 'op' && e.activo && (e.tipo === 'activo' || e.tipo === 'cerrado')).sort((a, b) => a.orden - b.orden);
+    const i = lista.findIndex(e => e.clave === it.estado);
+    return i >= 0 && i < lista.length - 1 ? lista[i + 1] : null;
+  }
+
+  function campos(d, it, ed) {
+    const lista = d.campos.filter(c => c.aplica === 'ambos' || c.aplica === it.tipo);
+    const filas = lista.map(c => {
+      const v = (it.valores || {})[c.clave];
+      return `<div class="fi-campo" data-k="${esc(c.clave)}">
+        <span class="fi-cn" title="${esc(c.area || '')}"><i>${ICONO[c.tipo] || '·'}</i>${esc(c.nombre)}</span>
+        <span class="fi-cv">${control(c, v, ed)}</span></div>`;
+    }).join('');
+    return `<div class="fi-sec"><div class="fi-sec-t">Campos</div>${filas || '<div class="fi-vacio">Sin campos</div>'}</div>`;
+  }
+
+  function control(c, v, ed) {
+    const vacio = '<span class="fi-vacio">–</span>';
+    switch (c.tipo) {
+      case 'fecha':
+        return ed ? `<input type="date" data-fi-valor="${esc(c.clave)}" value="${v ? V._dia(v) : ''}">` : (v ? esc(fmt(v)) : vacio);
+      case 'texto':
+        return ed ? `<input type="text" data-fi-valor="${esc(c.clave)}" value="${esc(v ?? '')}">` : (v ? esc(v) : vacio);
+      case 'texto_largo':
+        return ed ? `<textarea rows="2" data-fi-valor="${esc(c.clave)}">${esc(v ?? '')}</textarea>` : (v ? `<span class="fi-largo">${esc(v)}</span>` : vacio);
+      case 'numero':
+        return ed ? `<input type="number" data-fi-valor="${esc(c.clave)}" value="${v ?? ''}">` : (v != null ? esc(v) : vacio);
+      case 'casilla':
+        return `<input type="checkbox" data-fi-valor="${esc(c.clave)}" ${v ? 'checked' : ''} ${ed ? '' : 'disabled'}>`;
+      case 'desplegable': {
+        const ops = (c.opciones || []).slice().sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0));
+        const op = ops.find(o => o.id === v);
+        return ed
+          ? `<select data-fi-valor="${esc(c.clave)}"><option value="">–</option>${ops.map(o => `<option value="${esc(o.id)}" ${o.id === v ? 'selected' : ''}>${esc(o.nombre)}</option>`).join('')}</select>`
+          : (op ? `<span class="pv-pill pv-pill-suave" style="background:${esc(op.color || '#e5e7eb')}">${esc(op.nombre)}</span>` : vacio);
+      }
+      case 'emoji': {
+        const max = Number((c.config || {}).maximo) || 5, em = (c.config || {}).emoji || '💡';
+        let h = '';
+        for (let i = 1; i <= max; i++) h += `<button class="fi-em ${v >= i ? 'on' : ''}" ${ed ? `data-fi="emoji" data-k="${esc(c.clave)}" data-n="${i}"` : 'disabled'}>${esc(em)}</button>`;
+        return `<span class="fi-ems">${h}</span>`;
+      }
+      case 'adjunto':
+        return Array.isArray(v) && v.length ? v.map(a => a.url ? `<a class="pv-archivo" href="${esc(a.url)}" target="_blank" rel="noopener">📄 ${esc(corto(a.nombre, 34))}</a>` : `<span class="pv-archivo">📄 ${esc(corto(a.nombre, 34))}</span>`).join(' ') : vacio;
+      default:
+        return v != null ? esc(typeof v === 'object' ? JSON.stringify(v) : v) : vacio;
+    }
+  }
+
+  function subtareas(d) {
+    if (!d.sub.length) return '';
+    return `<div class="fi-sec"><div class="fi-sec-t">Subtareas <span class="fi-n">${d.sub.length}</span></div>
+      ${d.sub.map(s => `<a class="fi-sub" href="#" data-fi="abrir" data-id="${esc(s.id)}">
+        <span class="fi-sub-n">${esc(s.nombre)}</span>${pill(s.tipo, s.estado)}
+        <span class="fi-sub-f">${s.fecha_limite ? esc(fmt(s.fecha_limite)) : ''}</span></a>`).join('')}</div>`;
+  }
+
+  function adjuntos(d) {
+    if (!d.adj.length) return '';
+    return `<div class="fi-sec"><div class="fi-sec-t">Adjuntos <span class="fi-n">${d.adj.length}</span></div>
+      ${d.adj.map(a => a.url_externa ? `<a class="pv-archivo fi-adj" href="${esc(a.url_externa)}" target="_blank" rel="noopener">📄 ${esc(a.nombre)}</a>` : `<span class="pv-archivo fi-adj">📄 ${esc(a.nombre)}</span>`).join('')}</div>`;
+  }
+
+  // ── Historial y chat ────────────────────────────────────
+
+  function valorCampo(c, v) {
+    if (v == null) return 'nada';
+    switch (c && c.tipo) {
+      case 'fecha': return fmt(v);
+      case 'desplegable': { const o = ((c.opciones) || []).find(x => x.id === v); return o ? o.nombre : '…'; }
+      case 'casilla': return v ? 'sí' : 'no';
+      case 'adjunto': return Array.isArray(v) ? v.length + ' archivo(s)' : '…';
+      case 'emoji': return '★ ' + v;
+      default: return corto(typeof v === 'object' ? JSON.stringify(v) : String(v), 60);
+    }
+  }
+
+  function textoActividad(a) {
+    const it = F.d.it;
+    const quien = a.usuario_id ? nombreU(a.usuario_id) : a.origen === 'regla' ? 'Automatización' : a.origen === 'clickup' ? 'ClickUp' : 'El sistema';
+    const q = `<b>${esc(quien)}</b>`;
+    const pr = k => { const p = PV_PRIORIDAD[k]; return p ? `<span class="pv-prioridad"><span class="pv-bandera" style="color:${p.c}">⚑</span>${esc(p.t)}</span>` : 'ninguna'; };
+    switch (a.tipo) {
+      case 'creado': return `${q} creó ${it.tipo === 'op' ? 'la OP' : 'el proyecto'}`;
+      case 'estado': return `${q} cambió el estado de ${pill(it.tipo, a.antes)} a ${pill(it.tipo, a.despues)}`;
+      case 'nombre': return `${q} cambió el nombre${a.despues ? ' a <i>' + esc(corto(a.despues, 60)) + '</i>' : ''}`;
+      case 'descripcion': return `${q} actualizó la descripción`;
+      case 'fecha_inicio': return `${q} cambió la fecha de inicio de ${esc(fmt(a.antes))} a ${esc(fmt(a.despues))}`;
+      case 'fecha_limite': return `${q} cambió la fecha límite de ${esc(fmt(a.antes))} a ${esc(fmt(a.despues))}`;
+      case 'prioridad': return `${q} cambió la prioridad de ${pr(a.antes)} a ${pr(a.despues)}`;
+      case 'etiquetas': return `${q} cambió las etiquetas`;
+      case 'asignado': return `${q} asignó a <b>${esc(nombreU(a.despues))}</b>`;
+      case 'desasignado': return `${q} quitó a <b>${esc(nombreU(a.antes))}</b> de los asignados`;
+      case 'padre': return `${q} movió el ítem a otro proyecto`;
+      case 'campo': {
+        const c = campoDe(a.campo);
+        return `${q} cambió <b>${esc((c && c.nombre) || a.campo)}</b> de ${esc(valorCampo(c, a.antes))} a ${esc(valorCampo(c, a.despues))}`;
+      }
+      default: return `${q} · ${esc(a.tipo)}`;
+    }
+  }
+
+  function conMenciones(texto) {
+    let h = esc(texto);
+    const nombres = [...V.usuarios.values()].map(u => u.nombre).filter(Boolean).sort((a, b) => b.length - a.length);
+    const alt = nombres.map(n => esc(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).concat(['assignees']).join('|');
+    h = h.replace(new RegExp('@(' + alt + ')', 'gi'), '<span class="fi-men">@$1</span>');
+    return h.replace(/\n/g, '<br>');
+  }
+
+  function dia(v) {
+    const d = new Date(v);
+    const o = { timeZone: PV_CONFIG.zona, weekday: 'long', day: 'numeric', month: 'long' };
+    if (V._dia(v).slice(0, 4) !== V._hoy().slice(0, 4)) o.year = 'numeric';
+    return d.toLocaleDateString('es-PA', o);
+  }
+
+  function linea(d) {
+    const ev = [];
+    if (F.filtro !== 'act') for (const c of d.com) ev.push({ f: c.creado_en, t: 'c', x: c });
+    if (F.filtro !== 'com') for (const a of d.act) ev.push({ f: a.creado_en, t: 'a', x: a });
+    ev.sort((a, b) => new Date(a.f) - new Date(b.f));
+    if (!ev.length) return '<div class="fi-vacio fi-centro">Todavía no hay nada aquí.</div>';
+    let h = '', ult = '';
+    for (const e of ev) {
+      const dd = V._dia(e.f);
+      if (dd !== ult) { ult = dd; h += `<div class="fi-dia"><span>${esc(dia(e.f))}</span></div>`; }
+      if (e.t === 'a') {
+        h += `<div class="fi-act"><span>${textoActividad(e.x)}</span><time>${esc(V._hora(e.f))}</time></div>`;
+      } else {
+        const c = e.x, u = c.autor_id ? U(c.autor_id) : null;
+        const quien = u ? u.nombre : (c.origen === 'clickup' ? 'ClickBot' : 'Automatización');
+        h += `<div class="fi-msg ${u ? '' : 'bot'}">
+          ${u ? avatar(c.autor_id, 'fi-av') : '<span class="fi-bot">🤖</span>'}
+          <div class="fi-msg-c"><div class="fi-msg-h"><b>${esc(quien)}</b><time>${esc(V._hora(e.f))}</time>${c.editado_en ? '<em>editado</em>' : ''}${c.autor_id === V.yo.id ? `<button class="fi-q" data-fi="borrar-com" data-id="${esc(c.id)}" title="Borrar mi comentario">🗑</button>` : ''}</div>
+          <div class="fi-msg-t">${conMenciones(c.texto)}</div></div></div>`;
+      }
+    }
+    return h;
+  }
+
+  // ── Menús ───────────────────────────────────────────────
+
+  function cerrarMenus() { document.querySelectorAll('.fi-menu').forEach(m => m.remove()); }
+
+  function menu(ancla, items, cuando) {
+    cerrarMenus();
+    const m = document.createElement('div');
+    m.className = 'fi-menu';
+    m.innerHTML = items.length ? items.map(x => `<button data-v="${esc(x.v)}">${x.h}</button>`).join('') : '<div class="fi-vacio" style="padding:8px 12px">Nada que elegir</div>';
+    document.body.appendChild(m);
+    const r = ancla.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px';
+    m.style.top = (r.bottom + 4 + m.offsetHeight > innerHeight ? Math.max(8, r.top - m.offsetHeight - 4) : r.bottom + 4) + 'px';
+    m.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { cerrarMenus(); cuando(b.dataset.v); } });
+    setTimeout(() => document.addEventListener('mousedown', fuera, true), 0);
+    function fuera(e) { if (!m.contains(e.target)) { cerrarMenus(); document.removeEventListener('mousedown', fuera, true); } }
+  }
+
+  // ── Escribir ────────────────────────────────────────────
+
+  async function escribir(fn, ok) {
+    try {
+      const r = await fn();
+      const e = Array.isArray(r) ? r.find(x => x && x.error) : r;
+      if (e && e.error) throw e.error;
+      if (ok) aviso(ok);
+      await recargar();
+      return true;
+    } catch (e) {
+      aviso(e.message || String(e), true);
+      try { await recargar(); } catch (_) { /* queda lo anterior */ }
+      return false;
+    }
+  }
+
+  const guardar = cambios => escribir(() => V.sb.from('items').update(cambios).eq('id', F.id), 'Guardado');
+
+  async function guardarValor(clave, valor) {
+    return escribir(async () => {
+      const r = await V.sb.from('items').select('valores').eq('id', F.id).single();      // se lee de nuevo para no pisar lo de otros
+      if (r.error) return r;
+      const v = Object.assign({}, r.data.valores || {});
+      if (valor === null || valor === '' || valor === undefined) delete v[clave]; else v[clave] = valor;
+      return V.sb.from('items').update({ valores: v }).eq('id', F.id);
+    }, 'Guardado');
+  }
+
+  async function enviar() {
+    const ta = F.panel.querySelector('.fi-caja textarea');
+    const texto = ta.value.trim();
+    if (!texto) return;
+    const ids = [...V.usuarios.values()].filter(u => texto.toLowerCase().includes('@' + u.nombre.toLowerCase())).map(u => u.id);
+    const b = F.panel.querySelector('.fi-enviar');
+    b.disabled = true;
+    const r = await V.sb.from('comentarios').insert({ item_id: F.id, autor_id: V.yo.id, origen: 'persona', texto, menciones: ids });
+    b.disabled = false;
+    if (r.error) { aviso(r.error.message, true); return; }
+    F.borrador = '';
+    F.filtro = F.filtro === 'act' ? 'todo' : F.filtro;
+    await recargar();
+    refrescarTabla();
+  }
+
+  // ── Eventos de la ficha ─────────────────────────────────
+
+  function clic(e) {
+    const b = e.target.closest('[data-fi]');
+    if (!b) return;
+    const a = b.dataset.fi;
+    if (a === 'abrir') { e.preventDefault(); abrir(b.dataset.id); }
+    else if (a === 'cerrar') cerrar();
+    else if (a === 'filtro') { F.filtro = b.dataset.k; pintar(); }
+    else if (a === 'enviar') enviar();
+    else if (a === 'seguir') {
+      const sigo = F.d.seguidores.includes(V.yo.id);
+      escribir(() => sigo ? V.sb.from('seguidores').delete().eq('item_id', F.id).eq('usuario_id', V.yo.id)
+                          : V.sb.from('seguidores').insert({ item_id: F.id, usuario_id: V.yo.id }), sigo ? 'Ya no sigues este ítem' : 'Ahora sigues este ítem');
+    }
+    else if (a === 'borrar-com') { if (confirm('¿Borrar tu comentario?')) escribir(() => V.sb.from('comentarios').delete().eq('id', b.dataset.id), 'Comentario borrado'); }
+    else if (!editable()) return;
+    else if (a === 'menu-estado') {
+      const it = F.d.it;
+      const lista = F.d.estados.filter(x => x.aplica === it.tipo && x.activo).sort((x, y) => x.orden - y.orden);
+      menu(b, lista.map(x => ({ v: x.clave, h: `<span class="pv-pill" style="background:${esc(x.color)}">${esc(x.nombre)}</span>` })), v => { if (v !== it.estado) guardar({ estado: v }); });
+    }
+    else if (a === 'siguiente') { const s = siguiente(F.d.it); if (s) guardar({ estado: s.clave }); }
+    else if (a === 'menu-asignar') {
+      const libres = [...V.usuarios.values()].filter(u => !F.d.asignados.includes(u.id)).sort((x, y) => x.nombre.localeCompare(y.nombre));
+      menu(b, libres.map(u => ({ v: u.id, h: `${avatar(u.id)} ${esc(u.nombre)}` })), v => escribir(() => V.sb.from('item_asignados').insert({ item_id: F.id, usuario_id: v }), 'Asignado'));
+    }
+    else if (a === 'desasignar') escribir(() => V.sb.from('item_asignados').delete().eq('item_id', F.id).eq('usuario_id', b.dataset.id), 'Quitado');
+    else if (a === 'quitar-etq') guardar({ etiquetas: (F.d.it.etiquetas || []).filter(t => t !== b.dataset.t) });
+    else if (a === 'emoji') {
+      const k = b.dataset.k, n = Number(b.dataset.n), act = (F.d.it.valores || {})[k];
+      guardarValor(k, act === n ? null : n);
+    }
+  }
+
+  function cambio(e) {
+    if (!editable()) return;
+    const t = e.target;
+    if (t.dataset.fiCampo) {
+      const k = t.dataset.fiCampo;
+      let v = t.value;
+      if (k === 'nombre') { v = v.trim(); if (!v) { pintar(); return; } if (v !== F.d.it.nombre) guardar({ nombre: v }); return; }
+      if (k === 'descripcion') { if (v !== (F.d.it.descripcion || '')) guardar({ descripcion: v || null }); return; }
+      if (k === 'fecha_inicio' || k === 'fecha_limite') { guardar({ [k]: v ? dia9(v) : null }); return; }
+      if (k === 'prioridad') { guardar({ prioridad: v || null }); return; }
+    } else if (t.dataset.fiValor) {
+      const c = campoDe(t.dataset.fiValor);
+      if (!c) return;
+      let v;
+      if (c.tipo === 'fecha') v = t.value ? dia9(t.value) : null;
+      else if (c.tipo === 'numero') v = t.value === '' ? null : Number(t.value);
+      else if (c.tipo === 'casilla') v = t.checked;
+      else v = t.value === '' ? null : t.value;
+      guardarValor(c.clave, v);
+    }
+  }
+
+  function teclaFicha(e) {
+    const t = e.target;
+    if (t.matches('.fi-caja textarea') && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); enviar(); return; }
+    if (t.dataset && t.dataset.fi === 'nueva-etq' && e.key === 'Enter') {
+      e.preventDefault();
+      const v = t.value.trim();
+      if (v && !(F.d.it.etiquetas || []).includes(v)) guardar({ etiquetas: (F.d.it.etiquetas || []).concat(v) });
+    }
+  }
+
+  // @menciones: al escribir @ sale la lista de personas
+  function entrada(e) {
+    const t = e.target;
+    if (!t.matches('.fi-caja textarea')) return;
+    const sug = F.panel.querySelector('.fi-sug');
+    const m = /@([^\s@]*)$/.exec(t.value.slice(0, t.selectionStart));
+    if (!m) { sug.hidden = true; return; }
+    const q = V._norm(m[1]);
+    const lista = [...V.usuarios.values()].filter(u => V._norm(u.nombre).includes(q)).slice(0, 6);
+    if (!lista.length) { sug.hidden = true; return; }
+    sug.innerHTML = lista.map(u => `<button type="button" data-n="${esc(u.nombre)}">${avatar(u.id)} ${esc(u.nombre)}</button>`).join('');
+    sug.hidden = false;
+    sug.onmousedown = ev => {
+      const b = ev.target.closest('[data-n]');
+      if (!b) return;
+      ev.preventDefault();
+      const pos = t.selectionStart, antes = t.value.slice(0, pos).replace(/@[^\s@]*$/, '@' + b.dataset.n + ' ');
+      t.value = antes + t.value.slice(pos);
+      t.selectionStart = t.selectionEnd = antes.length;
+      sug.hidden = true; t.focus();
+    };
+  }
+
+  // ── Tocar un nombre abre la ficha ───────────────────────
+
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a.pv-nombre');
+    if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    if (!V.raiz || !V.raiz.contains(a)) return;
+    const m = /\/t\/([^/?#]+)/.exec(a.getAttribute('href') || '');
+    if (!m) return;
+    e.preventDefault(); e.stopPropagation();
+    abrir(decodeURIComponent(m[1]));
+  }, true);
+
+  // ── Campana ─────────────────────────────────────────────
+
+  async function contarAvisos() {
+    if (!V.yo || !V.sb) return;
+    const r = await V.sb.from('notificaciones').select('id', { count: 'exact', head: true }).eq('leida', false);
+    if (r.error) return;
+    campana.n = r.count || 0;
+    const b = document.querySelector('.fi-campana .fi-badge');
+    if (b) { b.textContent = campana.n > 99 ? '99+' : campana.n; b.hidden = !campana.n; }
+  }
+
+  function ponerCampana() {
+    const cont = V.raiz && V.raiz.querySelector('.pv-usuario');
+    if (!cont || cont.querySelector('.fi-campana')) return;
+    const b = document.createElement('button');
+    b.className = 'fi-campana';
+    b.title = 'Avisos';
+    b.innerHTML = `🔔<span class="fi-badge" ${campana.n ? '' : 'hidden'}>${campana.n > 99 ? '99+' : campana.n}</span>`;
+    b.addEventListener('click', ev => { ev.stopPropagation(); abrirCampana(b); });
+    cont.prepend(b);
+  }
+
+  const haceCuanto = v => {
+    const s = (Date.now() - new Date(v)) / 1000;
+    if (s < 60) return 'ahora';
+    if (s < 3600) return Math.floor(s / 60) + ' min';
+    if (s < 86400) return Math.floor(s / 3600) + ' h';
+    return Math.floor(s / 86400) + ' d';
+  };
+  const ICONO_AVISO = { mencion: '＠', comentario: '💬', cambio: '🔁', asignado: '👤' };
+
+  async function abrirCampana(ancla) {
+    const viejo = document.querySelector('.fi-avisos');
+    if (viejo) { viejo.remove(); return; }
+    const p = document.createElement('div');
+    p.className = 'fi-avisos';
+    p.innerHTML = '<div class="fi-avisos-cab"><b>Avisos</b><button class="fi-chip" data-a="todas">Marcar todas como leídas</button></div><div class="fi-avisos-l"><div class="fi-vacio fi-centro">Cargando…</div></div>';
+    document.body.appendChild(p);
+    const r = ancla.getBoundingClientRect();
+    p.style.top = r.bottom + 6 + 'px';
+    p.style.left = Math.max(8, Math.min(r.right - 360, innerWidth - 368)) + 'px';
+    const cierra = ev => { if (!p.contains(ev.target)) { p.remove(); document.removeEventListener('mousedown', cierra, true); } };
+    setTimeout(() => document.addEventListener('mousedown', cierra, true), 0);
+
+    const q = await V.sb.from('notificaciones').select('*').order('creado_en', { ascending: false }).limit(40);
+    const l = p.querySelector('.fi-avisos-l');
+    if (q.error) { l.innerHTML = `<div class="fi-vacio fi-centro">No se pudieron leer: ${esc(q.error.message)}</div>`; return; }
+    l.innerHTML = q.data.length ? q.data.map(n => `<button class="fi-aviso ${n.leida ? '' : 'nuevo'}" data-id="${n.id}" data-item="${esc(n.item_id || '')}">
+        <span class="fi-aviso-i">${ICONO_AVISO[n.tipo] || '•'}</span><span class="fi-aviso-t">${esc(n.texto)}</span><time>${esc(haceCuanto(n.creado_en))}</time></button>`).join('')
+      : '<div class="fi-vacio fi-centro">No tienes avisos. Te llegan cuando te mencionan, te asignan o comentan en lo que sigues.</div>';
+    p.addEventListener('click', async ev => {
+      if (ev.target.closest('[data-a="todas"]')) {
+        await V.sb.from('notificaciones').update({ leida: true }).eq('leida', false);
+        l.querySelectorAll('.nuevo').forEach(x => x.classList.remove('nuevo'));
+        contarAvisos(); return;
+      }
+      const b = ev.target.closest('.fi-aviso');
+      if (!b) return;
+      p.remove();
+      if (b.classList.contains('nuevo')) { await V.sb.from('notificaciones').update({ leida: true }).eq('id', Number(b.dataset.id)); contarAvisos(); }
+      if (b.dataset.item) abrir(b.dataset.item);
+    });
+  }
+
+  // La campana se dibuja con la tabla y se actualiza sola
+  const dibujarOriginal = V.dibujar;
+  V.dibujar = function () {
+    const r = dibujarOriginal.apply(this, arguments);
+    try { ponerCampana(); } catch (e) { console.warn('ficha:', e); }
+    return r;
+  };
+  const cargarOriginal = V.cargar;
+  V.cargar = async function () {
+    const r = await cargarOriginal.apply(this, arguments);
+    try { await contarAvisos(); } catch (e) { /* sin avisos esta vez */ }
+    return r;
+  };
+  setInterval(() => { if (V.visible && !document.hidden && V.yo) contarAvisos().catch(() => {}); }, 60000);
+
+  V.abrirFicha = abrir;
+})();
