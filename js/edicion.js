@@ -17,7 +17,7 @@
   if (!V || typeof V.dibujar !== 'function') return;
 
   const PORTAL_URL = 'https://wood-concept-bitacoras.vercel.app';
-  const VERSION = '3';                                  // súbelo si cambias admin.js o admin.css para saltarse la caché
+  const VERSION = '4';                                  // súbelo si cambias admin.js o admin.css para saltarse la caché
 
   let host = null, raiz = null, cargando = null, esperaCambio;
 
@@ -181,6 +181,7 @@
       const c = document.createElement('span');
       c.className = 'ed-barra';
       c.innerHTML = '<button class="pv-btn-sec" data-ed="personas" title="Personas y permisos">👥 Personas</button>'
+        + '<button class="pv-btn-sec" data-ed="auto" title="Crear, editar y borrar automatizaciones">⚡ Automatizaciones</button>'
         + '<button class="pv-btn-sec" data-ed="mas" title="Colores, feriados, plazos y más">⚙ Ajustes</button>';
       const r = barra.querySelector('#pv-recargar');
       if (r) r.before(c); else barra.appendChild(c);
@@ -201,6 +202,7 @@
     else if (t === 'campo-nuevo' || t === 'campos') abrir({ nuevo: 'campo' });
     else if (t === 'personas') abrir({ tab: 'personas' });
     else if (t === 'mas') abrir({ tab: 'mas' });
+    else if (t === 'auto') abrir({ tab: 'auto' });
   }, true);
 
   // ⊕ del encabezado (como en ClickUp): lista de los campos con casilla para mostrar/ocultar la columna,
