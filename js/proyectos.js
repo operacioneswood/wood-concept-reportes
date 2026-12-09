@@ -321,8 +321,6 @@ const VistaProyectos = {
         <button class="pv-toggle ${this.ui.yo ? 'on' : ''}" id="pv-yo" title="Solo lo asignado a ti">👤 Yo</button>
         <button class="pv-toggle ${this.ui.cerrados ? 'on' : ''}" id="pv-cerrados" title="Incluir proyectos terminados y OPs completadas">Mostrar cerrados</button>
         <span class="pv-espacio"></span>
-        <button class="pv-btn-sec" id="pv-expandir">Abrir todos</button>
-        <button class="pv-btn-sec" id="pv-contraer">Cerrar todos</button>
         <div class="pv-menu-cols">
           <button class="pv-btn-sec" id="pv-cols-btn">Columnas ▾</button>
           <div class="pv-cols" id="pv-cols" hidden>
@@ -582,12 +580,6 @@ const VistaProyectos = {
     };
     r.querySelector('#pv-recargar').onclick = () => { r.querySelector('#pv-recargar').textContent = '…'; this.cargar(); };
     r.querySelector('#pv-salir').onclick = () => this._salir();
-    r.querySelector('#pv-expandir').onclick = () => {
-      for (const p of this.datos.proyectos) if ((this.opsDe.get(p.id) || []).length) this.ui.abiertos.add(p.id);
-      for (const k of Object.keys(this.ui.grupos)) this.ui.grupos[k] = false;
-      this._guardarUI(); this.dibujar();
-    };
-    r.querySelector('#pv-contraer').onclick = () => { this.ui.abiertos.clear(); this._guardarUI(); this.dibujar(); };
 
     const colsBtn = r.querySelector('#pv-cols-btn');
     const colsMenu = r.querySelector('#pv-cols');
