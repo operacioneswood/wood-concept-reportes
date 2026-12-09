@@ -1,0 +1,5 @@
+/* Edición desde la tabla (js/celdas.js) */
+.pv-editable tr.pv-fila td[data-col]:not([data-col="creado_en"]):not([data-col="comentarios"]):not(.pv-col-adjunto) { cursor: pointer; }
+.pv-editable tr.pv-fila td[data-col]:not([data-col="creado_en"]):not([data-col="comentarios"]):not(.pv-col-adjunto):hover { background: #f7f2ea; box-shadow: inset 0 0 0 1px #e3d8c6; }
+.pv-ed-in { width: 100%; min-width: 90px; box-sizing: border-box; font: inherit; padding: 3px 6px; border: 1px solid #b9a98f; border-radius: 6px; background: #fff; }
+.pv-ed-fecha { position: fixed; z-index: 1000; font: inherit; padding: 4px 6px; border: 1px solid #b9a98f; border-radius: 8px; background: #fff; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
