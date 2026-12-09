@@ -1,0 +1,89 @@
+// ─────────────────────────────────────────────────────────────
+// js/ajustes.js — Aplica a Proyectos lo que se cambia en Ajustes del portal
+//
+//   - nombre y color de las prioridades (config.prioridades)
+//   - campos nuevos: aparecen como columna (apagada de entrada) y en los filtros
+//   - campos desactivados: desaparecen de las columnas y de los filtros
+//   - estados, colores y opciones: se vuelven a leer cada vez que se recarga
+//     (antes solo se leían al abrir la página)
+//
+// Si algo falla aquí, Proyectos sigue funcionando como antes.
+// Necesita proyectos.js (y vistas.js) cargados antes.
+// ─────────────────────────────────────────────────────────────
+(function () {
+  const V = window.VistaProyectos;
+  if (!V || typeof V.cargar !== 'function') return;
+
+  // tipo de campo (portal) → tipo de columna (Proyectos)
+  const TM = { fecha: 'fecha', numero: 'numero', texto: 'texto', texto_largo: 'texto', desplegable: 'desplegable', adjunto: 'adjunto', emoji: 'numero' };   // la casilla aún no tiene columna
+  const VISTOS = 'pv-campos-vistos';
+
+  const leerVistos = () => {
+    try { return new Set(JSON.parse(localStorage.getItem(VISTOS) || '[]')); } catch (e) { return new Set(); }
+  };
+
+  async function leerMeta() {
+    const sb = V.sb;
+    if (!sb) return null;
+    const [rc, rg] = await Promise.all([
+      sb.from('campos').select('clave, nombre, tipo, activo, area').order('orden'),
+      sb.from('config').select('valor').eq('clave', 'prioridades').maybeSingle(),
+    ]);
+    return { campos: rc.error ? null : rc.data, prioridades: rg.error || !rg.data ? null : rg.data.valor };
+  }
+
+  // Prioridades y columnas (antes de dibujar)
+  function aplicarColumnas(meta) {
+    const pr = meta.prioridades;
+    if (pr && typeof pr === 'object') {
+      for (const k of Object.keys(PV_PRIORIDAD)) {
+        const x = pr[k];
+        if (!x) continue;
+        if (x.t) PV_PRIORIDAD[k].t = x.t;
+        if (/^#[0-9a-f]{3,8}$/i.test(x.c || '')) PV_PRIORIDAD[k].c = x.c;
+      }
+    }
+    if (!meta.campos) return;
+    const vistos = leerVistos();
+    let nuevos = false;
+    for (const c of meta.campos) {
+      const i = PV_COLUMNAS.findIndex(x => x.k === c.clave);
+      if (!c.activo) {
+        if (i >= 0) PV_COLUMNAS.splice(i, 1);
+        continue;
+      }
+      if (i >= 0) {                                      // ya existe: solo el nombre
+        if (c.nombre) PV_COLUMNAS[i].t = c.nombre;
+        continue;
+      }
+      const area = c.area || 'todas';
+      if (!TM[c.tipo] || !(area === 'todas' || area === PV_CONFIG.bitacora)) continue;
+      PV_COLUMNAS.push({ k: c.clave, t: c.nombre || c.clave, tipo: TM[c.tipo] });
+      if (!vistos.has(c.clave) && V.ui) { V.ui.ocultas.add(c.clave); nuevos = true; }   // apagada de entrada
+      vistos.add(c.clave);
+    }
+    try { localStorage.setItem(VISTOS, JSON.stringify([...vistos])); } catch (e) { /* sin espacio */ }
+    if (nuevos && V._guardarUI) V._guardarUI();
+  }
+
+  // Los campos desactivados no deben salir en filtros ni en exportar
+  function podar(meta) {
+    if (!meta.campos) return false;
+    let cambio = false;
+    for (const c of meta.campos) if (!c.activo && V.campos.delete(c.clave)) cambio = true;
+    return cambio;
+  }
+
+  const original = V.cargar;
+  V.cargar = async function () {
+    if (!this.cargando) {                                // volver a leer estados, colores y opciones
+      this.estados.proyecto.clear();
+      this.estados.op.clear();
+      this.campos.clear();
+    }
+    let meta = null;
+    try { meta = await leerMeta(); if (meta) aplicarColumnas(meta); } catch (e) { console.warn('ajustes:', e); }
+    await original.apply(this, arguments);
+    try { if (meta && podar(meta) && this.visible) this.dibujar(); } catch (e) { console.warn('ajustes:', e); }
+  };
+})();
