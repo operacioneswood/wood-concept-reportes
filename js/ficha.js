@@ -422,17 +422,60 @@
     }
   }
 
-  const guardar = cambios => escribir(() => V.sb.from('items').update(cambios).eq('id', F.id), 'Guardado');
-
-  async function guardarValor(clave, valor) {
-    return escribir(async () => {
-      const r = await V.sb.from('items').select('valores').eq('id', F.id).single();      // se lee de nuevo para no pisar lo de otros
+  // ── Piezas COMPARTIDAS con la tabla (js/celdas.js) ──────
+  // La tabla de afuera y la ficha escriben con estas mismas funciones y abren la
+  // misma lista de personas, así lo que se edita en un lado se edita igual en el otro.
+  let _tAsig;
+  const ED = V.ed = {
+    aviso, menu, dia9,
+    guardar: (id, cambios) => V.sb.from('items').update(cambios).eq('id', id),
+    async valor(id, clave, valor) {
+      const r = await V.sb.from('items').select('valores').eq('id', id).single();      // se lee de nuevo para no pisar lo de otros
       if (r.error) return r;
       const v = Object.assign({}, r.data.valores || {});
       if (valor === null || valor === '' || valor === undefined) delete v[clave]; else v[clave] = valor;
-      return V.sb.from('items').update({ valores: v }).eq('id', F.id);
-    }, 'Guardado');
-  }
+      return V.sb.from('items').update({ valores: v }).eq('id', id);
+    },
+    asignar: (id, uid) => V.sb.from('item_asignados').insert({ item_id: id, usuario_id: uid }),
+    quitar: (id, uid) => V.sb.from('item_asignados').delete().eq('item_id', id).eq('usuario_id', uid),
+    // Después de escribir: la ficha abierta y la tabla de atrás se ponen al día
+    tras(id) { if (F && F.id === id) recargar().catch(() => {}); refrescarTabla(); },
+    // Lista de personas: se marca quién está asignado y cada clic asigna o quita (la lista queda abierta)
+    async menuAsignar(ancla, id) {
+      const r = await V.sb.from('item_asignados').select('usuario_id').eq('item_id', id);
+      if (r.error) { aviso(r.error.message, true); return; }
+      const act = new Set(r.data.map(x => x.usuario_id));
+      const todos = [...V.usuarios.values()].sort((x, y) => x.nombre.localeCompare(y.nombre));
+      cerrarMenus();
+      const m = document.createElement('div');
+      m.className = 'fi-menu';
+      const pintarLista = () => {
+        const sc = m.scrollTop;
+        m.innerHTML = todos.map(u => `<button data-v="${esc(u.id)}" class="${act.has(u.id) ? 'on' : ''}">${avatar(u.id)} <span>${esc(u.nombre)}</span><span class="fi-ck">${act.has(u.id) ? '✓' : ''}</span></button>`).join('');
+        m.scrollTop = sc;
+      };
+      pintarLista();
+      document.body.appendChild(m);
+      const a = ancla.getBoundingClientRect();
+      m.style.left = Math.max(8, Math.min(a.left, innerWidth - m.offsetWidth - 8)) + 'px';
+      m.style.top = (a.bottom + 4 + m.offsetHeight > innerHeight ? Math.max(8, a.top - m.offsetHeight - 4) : a.bottom + 4) + 'px';
+      m.addEventListener('click', async e => {
+        const b = e.target.closest('[data-v]');
+        if (!b) return;
+        const uid = b.dataset.v, quita = act.has(uid);
+        if (quita) act.delete(uid); else act.add(uid);
+        pintarLista();
+        const w = await (quita ? ED.quitar(id, uid) : ED.asignar(id, uid));
+        if (w.error) { if (quita) act.add(uid); else act.delete(uid); pintarLista(); aviso(w.error.message, true); return; }
+        clearTimeout(_tAsig); _tAsig = setTimeout(() => ED.tras(id), 400);
+      });
+      setTimeout(() => document.addEventListener('mousedown', fuera, true), 0);
+      function fuera(e) { if (!m.contains(e.target)) { cerrarMenus(); document.removeEventListener('mousedown', fuera, true); } }
+    },
+  };
+
+  const guardar = cambios => escribir(() => ED.guardar(F.id, cambios), 'Guardado');
+  const guardarValor = (clave, valor) => escribir(() => ED.valor(F.id, clave, valor), 'Guardado');
 
   async function enviar() {
     const ta = F.panel.querySelector('.fi-caja textarea');
@@ -520,11 +563,8 @@
       menu(b, lista.map(x => ({ v: x.clave, h: `<span class="pv-pill" style="background:${esc(x.color)}">${esc(x.nombre)}</span>` })), v => { if (v !== it.estado) guardar({ estado: v }); });
     }
     else if (a === 'siguiente') { const s = siguiente(F.d.it); if (s) guardar({ estado: s.clave }); }
-    else if (a === 'menu-asignar') {
-      const libres = [...V.usuarios.values()].filter(u => !F.d.asignados.includes(u.id)).sort((x, y) => x.nombre.localeCompare(y.nombre));
-      menu(b, libres.map(u => ({ v: u.id, h: `${avatar(u.id)} ${esc(u.nombre)}` })), v => escribir(() => V.sb.from('item_asignados').insert({ item_id: F.id, usuario_id: v }), 'Asignado'));
-    }
-    else if (a === 'desasignar') escribir(() => V.sb.from('item_asignados').delete().eq('item_id', F.id).eq('usuario_id', b.dataset.id), 'Quitado');
+    else if (a === 'menu-asignar') ED.menuAsignar(b, F.id);
+    else if (a === 'desasignar') escribir(() => ED.quitar(F.id, b.dataset.id), 'Quitado');
     else if (a === 'quitar-etq') guardar({ etiquetas: (F.d.it.etiquetas || []).filter(t => t !== b.dataset.t) });
     else if (a === 'emoji') {
       const k = b.dataset.k, n = Number(b.dataset.n), act = (F.d.it.valores || {})[k];
