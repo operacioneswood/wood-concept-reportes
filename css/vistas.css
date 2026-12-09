@@ -1,0 +1,65 @@
+/* ─────────────────────────────────────────────────────────────
+   css/vistas.css — Barra de vistas, lista plana, exportar (pestaña Proyectos)
+   ───────────────────────────────────────────────────────────── */
+
+/* Barra de vistas (pestañas, como en ClickUp) */
+.pv-vistas { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; border-bottom: 1px solid var(--border); margin: 0 0 12px; padding: 0; }
+.pv-vtab-w { display: inline-flex; align-items: center; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.pv-vtab-w.on { border-bottom-color: var(--text); }
+.pv-vtab { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; padding: 9px 10px; font: 500 13px 'DM Sans', sans-serif; color: var(--muted); cursor: pointer; white-space: nowrap; border-radius: 6px 6px 0 0; }
+.pv-vtab:hover { color: var(--text); background: var(--divider); }
+.pv-vtab.on { color: var(--text); font-weight: 600; }
+.pv-vtab-i { font-size: 12px; color: var(--muted); }
+.pv-vtab-i.fav, .fav { color: #e0a100; }
+.pv-vtab-m { background: none; border: 0; padding: 4px 6px 4px 0; color: var(--muted); cursor: pointer; font-size: 11px; }
+.pv-vtab-m:hover { color: var(--text); }
+.pv-vmas { background: none; border: 0; padding: 6px 8px; color: var(--muted); cursor: pointer; font-size: 16px; border-radius: 6px; }
+.pv-vmas:hover { background: var(--divider); color: var(--text); }
+.pv-vnueva { background: none; border: 0; padding: 6px 8px; font: 500 13px 'DM Sans', sans-serif; color: var(--muted); cursor: pointer; border-radius: 6px; }
+.pv-vnueva:hover { background: var(--divider); color: var(--text); }
+.pv-vsembrar { margin-left: 8px; padding: 5px 10px; border-radius: 8px; border: 1px dashed var(--border); background: #fff; font: 600 12px 'DM Sans', sans-serif; cursor: pointer; color: var(--blue); }
+.pv-vsembrar:hover { background: var(--divider); }
+.pv-vaviso { margin-left: 8px; font-size: 12px; color: var(--accent); }
+.pv-vguardar { display: inline-flex; margin: 0 0 4px; }
+.pv-vg-b, .pv-vg-m { background: #f08a00; color: #fff; border: 0; font: 600 13px 'DM Sans', sans-serif; padding: 6px 12px; cursor: pointer; }
+.pv-vg-b { border-radius: 8px 0 0 8px; }
+.pv-vg-m { border-radius: 0 8px 8px 0; border-left: 1px solid rgba(255,255,255,.4); padding: 6px 8px; font-size: 11px; }
+.pv-vg-b:hover, .pv-vg-m:hover { background: #d97a00; }
+
+/* Chips de la barra: Agrupar / Subtareas */
+.pv-chip-sel { display: inline-flex; align-items: center; gap: 5px; }
+.pv-chip-k { color: var(--muted); font-weight: 400; }
+.pv-chip-sel b { font-weight: 600; }
+
+/* Total de ítems arriba */
+.pv-total { color: var(--text); font-size: 14px; }
+
+/* Lista plana: el proyecto chiquito arriba de cada OP */
+.pv-plana td { height: 52px; }
+.pv-plana-celda { gap: 10px; }
+.pv-n2 { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.pv-padre { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 460px; }
+.pv-n2-linea { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pv-sub-ico { color: var(--muted); font-size: 12px; flex: none; }
+.pv-plana .pv-sangria { display: none; }
+
+/* Ventanas */
+.pv-modal { position: fixed; inset: 0; background: rgba(20, 20, 20, .35); display: grid; place-items: center; z-index: 80; }
+.pv-modal-c { background: #fff; border-radius: 14px; padding: 20px 22px 16px; width: min(460px, 92vw); box-shadow: var(--shadow-lg); font: 400 13px 'DM Sans', sans-serif; color: var(--text); }
+.pv-modal-c h3 { margin: 0 0 12px; font: 400 22px 'DM Serif Display', serif; }
+.pv-modal-pie { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.pv-m-ok { height: 34px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--text); color: #fff; font: 600 13px 'DM Sans', sans-serif; cursor: pointer; }
+.pv-m-ok.peligro { background: #b42318; }
+.pv-m-ok:disabled { opacity: .5; cursor: default; }
+.pvm-l { display: block; font-weight: 600; margin-bottom: 5px; }
+.pvm-in { width: 100%; flex: none; }
+.pvm-op { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 10px; }
+.pvm-op label, .pvm-g label, .pvm-chk { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.pvm-op label.dis, .pvm-chk.dis { opacity: .5; cursor: default; }
+.pvm-p { margin: 0 0 10px; line-height: 1.45; }
+.pvm-g { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
+.pvm-t { font-weight: 600; }
+
+/* Avisos */
+.pv-toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: #1f2937; color: #fff; padding: 9px 16px; border-radius: 10px; z-index: 90; font: 500 13px 'DM Sans', sans-serif; box-shadow: var(--shadow-lg); }
+.pv-toast.err { background: #b42318; }
