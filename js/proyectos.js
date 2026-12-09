@@ -400,9 +400,9 @@ const VistaProyectos = {
     if (it.n_adjuntos) nombre += `<span class="pv-icono" title="${it.n_adjuntos} adjunto${it.n_adjuntos !== 1 ? 's' : ''}">📎</span>`;
     for (const t of it.etiquetas || []) nombre += `<span class="pv-etiqueta">${this._esc(t)}</span>`;
 
-    return `<tr class="pv-fila ${esOp ? 'pv-op' : 'pv-proyecto'}">
+    return `<tr class="pv-fila ${esOp ? 'pv-op' : 'pv-proyecto'}" data-id="${this._esc(it.id)}">
       <td class="pv-col-nombre"><div class="pv-nombre-celda">${nombre}</div></td>
-      ${cols.map(c => `<td class="pv-col-${c.tipo}">${this._celda(it, c)}</td>`).join('')}
+      ${cols.map(c => `<td class="pv-col-${c.tipo}" data-col="${c.k}">${this._celda(it, c)}</td>`).join('')}
     </tr>`;
   },
 
