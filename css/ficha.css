@@ -76,6 +76,11 @@ body.fi-abierta { overflow: hidden; }
 .fi-sub-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fi-sub-f { color: #7a7068; font-size: 13px; min-width: 52px; text-align: right; }
 .fi-adj { display: block; margin: 3px 0; }
+.fi-adjf { display: flex; align-items: center; gap: 4px; }
+.fi-cv .fi-adjf { display: inline-flex; margin-right: 6px; }
+.fi-cv .fi-adjf .fi-adj { display: inline; margin: 0; }
+.fi-persona[data-fi] { cursor: pointer; }
+.fi-prueba { background: #eef3fb; color: #274a7a; }
 
 /* Derecha: actividad y chat */
 .fi-der-cab { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid #e6dfd5; }
