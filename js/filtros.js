@@ -465,10 +465,10 @@
 
   // ── Filtros guardados ─────────────────────────────────────
   V._fpGuardados = function () {
-    try { const l = JSON.parse(localStorage.getItem('pv-filtros-guardados') || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; }
+    try { const l = JSON.parse(localStorage.getItem('pv-filtros-guardados' + PV_CONFIG.sufijo) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; }
   };
   V._fpGuardadosSet = function (l) {
-    try { localStorage.setItem('pv-filtros-guardados', JSON.stringify(l)); } catch (e) { /* sin espacio: no se guarda */ }
+    try { localStorage.setItem('pv-filtros-guardados' + PV_CONFIG.sufijo, JSON.stringify(l)); } catch (e) { /* sin espacio: no se guarda */ }
   };
 
   // ── Eventos del panel ─────────────────────────────────────
