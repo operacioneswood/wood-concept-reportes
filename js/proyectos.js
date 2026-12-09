@@ -269,6 +269,7 @@ const VistaProyectos = {
       orden:     u.orden || { k: 'nombre', dir: 1 },
       grupos:    u.grupos || { 'proyecto terminado': true },   // true = contraído
       abiertos:  new Set(u.abiertos || []),                    // proyectos abiertos
+      filtros:   Array.isArray(u.filtros) ? u.filtros : [],               // filtros del panel (filtros.js)
       ocultas:   new Set(u.ocultas || []),                     // columnas ocultas
     };
   },
@@ -278,6 +279,7 @@ const VistaProyectos = {
     localStorage.setItem('pv-ui', JSON.stringify({
       yo: u.yo, cerrados: u.cerrados, orden: u.orden, grupos: u.grupos,
       abiertos: [...u.abiertos].slice(-300), ocultas: [...u.ocultas],
+      filtros: (u.filtros || []).filter(f => f && f.campo),
     }));
   },
 
@@ -471,16 +473,18 @@ const VistaProyectos = {
     const q = this._norm(this.ui.buscar.trim());
     const yo = this.ui.yo ? this.yo.id : null;
     const porGrupo = new Map();
+    const hayF = !!this._hayFiltros && this._hayFiltros();   // filtros del panel (filtros.js)
 
     for (const p of this.datos.proyectos) {
       let ops = (this.opsDe.get(p.id) || []).slice();
-      const pCoincide = (!q || this._coincide(p, q)) && (!yo || (p.asignados || []).includes(yo));
+      const bq = it => (!q || this._coincide(it, q)) && (!yo || (it.asignados || []).includes(yo));
+      const pCoincide = bq(p) && (!hayF || this._filtrosPasan(p));
 
       let opsVisibles = ops;
-      if (q || yo) {
-        const opsQueCoinciden = ops.filter(o => (!q || this._coincide(o, q)) && (!yo || (o.asignados || []).includes(yo)));
+      if (q || yo || hayF) {
+        const opsQueCoinciden = ops.filter(o => bq(o) && (!hayF || this._filtrosPasan(o)));
         if (!pCoincide && !opsQueCoinciden.length) continue;
-        opsVisibles = pCoincide ? ops : opsQueCoinciden;
+        opsVisibles = pCoincide ? (hayF ? ops.filter(o => this._filtrosPasan(o)) : ops) : opsQueCoinciden;
       }
 
       const forzarAbierto = !pCoincide && opsVisibles.length > 0;
