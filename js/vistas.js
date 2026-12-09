@@ -53,7 +53,7 @@
     if (!u || u._x) return;
     u._x = true;
     let x = {};
-    try { x = JSON.parse(localStorage.getItem('pv-ui-x') || '{}'); } catch (e) { x = {}; }
+    try { x = JSON.parse(localStorage.getItem('pv-ui-x' + PV_CONFIG.sufijo) || '{}'); } catch (e) { x = {}; }
     u.agrupar = x.agrupar || 'estado';
     u.subtareas = x.subtareas || 'contraidas';
     u.vistaId = x.vista || 'base';
@@ -62,7 +62,7 @@
   const guardarOrig = V._guardarUI;
   V._guardarUI = function () {
     guardarOrig.apply(this, arguments);
-    try { localStorage.setItem('pv-ui-x', JSON.stringify({ agrupar: this.ui.agrupar, subtareas: this.ui.subtareas, vista: this.ui.vistaId })); } catch (e) { /* sin espacio */ }
+    try { localStorage.setItem('pv-ui-x' + PV_CONFIG.sufijo, JSON.stringify({ agrupar: this.ui.agrupar, subtareas: this.ui.subtareas, vista: this.ui.vistaId })); } catch (e) { /* sin espacio */ }
   };
 
   // ── Modo: lista plana o con proyectos ─────────────────────
@@ -359,7 +359,7 @@
         <input type="text" id="pvm-nombre" class="pf-in pvm-in" maxlength="60" placeholder="Por ejemplo: Env a Aprobación" value="${esc(nombreInicial || '')}" autocomplete="off">
         <div class="pvm-op">
           <label><input type="radio" name="pvm-vis" value="personal" checked> <b>Personal</b> — solo tú la ves</label>
-          <label class="${edita ? '' : 'dis'}"><input type="radio" name="pvm-vis" value="bitacora" ${edita ? '' : 'disabled'}> <b>Compartida</b> — todos los de la bitácora de Diseño la ven</label>
+          <label class="${edita ? '' : 'dis'}"><input type="radio" name="pvm-vis" value="bitacora" ${edita ? '' : 'disabled'}> <b>Compartida</b> — todos los de la bitácora de ${PV_CONFIG.nombreBitacora} la ven</label>
         </div>
         <label class="pvm-chk dis" id="pvm-prot-l"><input type="checkbox" id="pvm-prot" disabled> 🔒 Protegida: solo su dueño o un administrador la puede cambiar</label>`,
       alMontar: m => {
@@ -395,7 +395,7 @@
       html += tab(x.id, x.nombre, pre, u.vistaId === x.id);
     }
     html += '<button class="pv-vmas" data-a="todas" title="Todas las vistas">⋯</button><button class="pv-vnueva" data-a="nueva">+ Vista</button>';
-    if (!v.lista.length && !v.error && this.yo.es_admin) html += '<button class="pv-vsembrar" data-a="sembrar" title="Crea Env a Aprobación y Vencidos, como en ClickUp">Crear las vistas de ClickUp</button>';
+    if (!v.lista.length && !v.error && this.yo.es_admin && PV_CONFIG.bitacora === 'diseno') html += '<button class="pv-vsembrar" data-a="sembrar" title="Crea Env a Aprobación y Vencidos, como en ClickUp">Crear las vistas de ClickUp</button>';
     if (v.error) html += `<span class="pv-vaviso" title="${esc(v.error)}">No se pudieron leer las vistas guardadas</span>`;
     html += '<span class="pv-espacio"></span>';
     if (!v.error && this._vSucio()) {
