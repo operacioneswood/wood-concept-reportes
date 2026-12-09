@@ -237,7 +237,7 @@
     btn.onclick = () => this._simActivar(!S.activo);
 
     r.classList.toggle('pv-sim-activo', S.activo);
-    if (!S.activo) return;
+    if (!S.activo) { this._simAjustarAlto(); return; }
 
     const chip = r.querySelector('.pv-chip-lectura');
     if (chip) { chip.textContent = 'Simulador · nada se guarda'; chip.classList.add('pv-chip-sim'); }
@@ -260,7 +260,20 @@
       const td = e.target.closest('td[data-col]');
       if (td && !e.target.closest('a')) this._simEditar(td);
     });
+
+    this._simAjustarAlto();
   };
+
+  // La tabla ocupa solo el espacio que queda en pantalla, para que su barra de
+  // desplazamiento horizontal siempre se vea (el aviso del simulador la empuja hacia abajo)
+  V._simAjustarAlto = function () {
+    const w = this.raiz && this.raiz.querySelector('.pv-tabla-wrap');
+    if (!w) return;
+    if (!this.sim.activo) { w.style.maxHeight = ''; return; }
+    const arriba = w.getBoundingClientRect().top + window.scrollY;
+    w.style.maxHeight = Math.max(260, window.innerHeight - arriba - 16) + 'px';
+  };
+  window.addEventListener('resize', () => V._simAjustarAlto());
 
   // ── Editar una celda ─────────────────────────────────────
 
