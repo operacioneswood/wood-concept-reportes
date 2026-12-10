@@ -154,7 +154,7 @@
     const esOp = it.tipo === 'op';
     const padre = esOp && this._pmap ? this._pmap.get(it.padre_id) : null;
     const est = this._estado(it);
-    let nom = `<a class="pv-nombre" href="https://app.clickup.com/t/${encodeURIComponent(it.id)}" target="_blank" rel="noopener" title="Abrir en ClickUp">${this._resaltar(it.nombre)}</a>`;
+    let nom = `<a class="pv-nombre"${it.origen === 'portal' ? '' : ' href="https://app.clickup.com/t/' + encodeURIComponent(it.id) + '" target="_blank" rel="noopener" title="Abrir en ClickUp"'}>${this._resaltar(it.nombre)}</a>`;
     const ops = !esOp ? (this.opsDe.get(it.id) || []) : [];
     if (ops.length) nom += `<span class="pv-nops" title="${esc(this._resumenOps(ops))}">⤷ ${ops.length}</span>`;
     if (it.avance != null) nom += `<span class="pv-avance-n" title="Avance">${it.avance}%</span>`;
