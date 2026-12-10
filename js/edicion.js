@@ -297,3 +297,81 @@
 
   V.editarAjustes = abrir;
 })();
+
+// ─────────────────────────────────────────────────────────────
+// Cambios en vivo: cuando alguien cambia un ítem del portal, la tabla se
+// refresca sola en un par de segundos (Supabase Realtime), sin esperar el
+// refresco de cada 5 minutos ni tocar ↻. También refresca al volver a la
+// pestaña si pasó un rato. Necesita 21_cambios_en_vivo.sql; sin él no pasa
+// nada malo: la tabla sigue refrescándose como antes.
+//
+// Mientras el portal no sea oficial solo se escuchan los ítems creados en el
+// portal (los de ClickUp cambian en bloque con la copia de cada 5 minutos y
+// gastarían mensajes). Al pasar a oficial (config.portal_oficial) se escucha todo.
+//
+// Avisa a otras partes de la página (Planta) con el evento "pv-cambio".
+// ─────────────────────────────────────────────────────────────
+(function () {
+  const V = typeof VistaProyectos !== 'undefined' ? VistaProyectos : null;
+  if (!V || typeof V.cargar !== 'function' || window.PV_SIN_VIVO) return;
+
+  let canal = null, espera = null, ultimaCarga = 0, ultimoToque = 0, intentos = 0;
+
+  // Se anota cuándo fue la última lectura (para el refresco al volver a la pestaña)
+  const cargarOriginal = V.cargar;
+  V.cargar = function () { ultimaCarga = Date.now(); return cargarOriginal.apply(this, arguments); };
+
+  // Si la persona está escribiendo o tocando algo, no se le redibuja la tabla encima
+  ['pointerdown', 'keydown', 'input'].forEach(function (ev) {
+    document.addEventListener(ev, function () { ultimoToque = Date.now(); }, true);
+  });
+
+  function ocupada() {
+    const a = document.activeElement;
+    const escribiendo = a && V.raiz && V.raiz.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+    return escribiendo || (Date.now() - ultimoToque < 2000);
+  }
+
+  function refrescar() {
+    clearTimeout(espera);
+    espera = setTimeout(function intentar() {
+      if (!V.visible || document.hidden || !V.yo) return;
+      if (ocupada()) { espera = setTimeout(intentar, 2500); return; }
+      V.cargar();
+    }, 700);
+  }
+
+  async function conectar() {
+    if (canal || !V.sb || !V.session || !V.yo) return false;
+    let filtro = 'origen=eq.portal';
+    try {
+      const r = await V.sb.from('config').select('valor').eq('clave', 'portal_oficial').maybeSingle();
+      if (r.data && (r.data.valor === true || r.data.valor === 'true')) filtro = null;
+    } catch (e) { /* se queda con el filtro */ }
+    const cfg = { event: '*', schema: 'portal', table: 'items' };
+    if (filtro) cfg.filter = filtro;
+    const nombre = 'vivo-items-' + ((window.PV_CONFIG && PV_CONFIG.bitacora) || 'x');
+    canal = V.sb.channel(nombre)
+      .on('postgres_changes', cfg, function () {
+        window.dispatchEvent(new CustomEvent('pv-cambio'));
+        refrescar();
+      })
+      .subscribe(function (estado) {
+        V.vivo = estado;                        // SUBSCRIBED = conectado
+        if (estado === 'CHANNEL_ERROR' || estado === 'TIMED_OUT') console.warn('[en vivo] ' + estado + ': la tabla sigue refrescándose cada 5 min. ¿Se corrió 21_cambios_en_vivo.sql?');
+      });
+    return true;
+  }
+
+  // Espera a que la persona haya entrado, y conecta una sola vez
+  const reloj = setInterval(function () {
+    intentos++;
+    if (canal || intentos > 600) { clearInterval(reloj); return; }
+    conectar().catch(function () { /* se reintenta */ });
+  }, 2000);
+
+  // Al volver a la pestaña después de un rato, se lee de nuevo
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && V.visible && V.yo && Date.now() - ultimaCarga > 20000) refrescar();
+  });
+})();
