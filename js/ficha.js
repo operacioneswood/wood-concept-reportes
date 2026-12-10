@@ -72,10 +72,10 @@
 
   const adminAjustes = () => !!(V.yo && V.yo.es_admin && typeof V.editarAjustes === 'function');   // ✎ para editar estados y campos (solo admin)
 
-  // Editable cuando el portal ya es el oficial; mientras tanto, solo para administradores (modo prueba)
+  // Editable para todos los que tengan nivel "editar" (mientras ClickUp sea el oficial, es modo prueba)
   const esAdm = () => !!(V.yo && V.yo.es_admin);
-  function modoPrueba() { return !F.d.oficial && V.nivel === 'editar' && esAdm(); }
-  function editable() { return V.nivel === 'editar' && (F.d.oficial || esAdm()); }
+  function modoPrueba() { return !F.d.oficial && V.nivel === 'editar'; }
+  function editable() { return V.nivel === 'editar'; }
 
   let _toastT;
   function aviso(txt, mal) {
@@ -169,8 +169,8 @@
           ${it.origen === 'portal' ? '' : '<a class="fi-enlace" href="' + CLICKUP(it.id) + '" target="_blank" rel="noopener">Abrir en ClickUp ↗</a>'}
           <button class="fi-x" data-fi="cerrar" title="Cerrar (Esc)">✕</button>
         </div>
-        ${!ed ? `<div class="fi-lectura">${d.oficial ? 'Tu usuario solo puede ver este ítem.' : 'Solo lectura: ClickUp sigue siendo el sistema oficial. Aquí puedes ver todo y usar el chat.'}</div>` : ''}
-        ${modoPrueba() ? '<div class="fi-lectura fi-prueba">Modo prueba (solo administradores): ClickUp sigue siendo el sistema oficial, así que lo que cambies aquí no llega a ClickUp y la próxima sincronización puede pisarlo. Los demás ven esta ficha en solo lectura.</div>' : ''}
+        ${!ed ? `<div class="fi-lectura">${'Tu usuario solo puede ver este ítem. Aquí puedes ver todo y usar el chat.'}</div>` : ''}
+        ${modoPrueba() ? '<div class="fi-lectura fi-prueba">Modo prueba: ClickUp sigue siendo el sistema oficial, así que lo que cambies aquí no llega a ClickUp y la próxima sincronización puede pisarlo.</div>' : ''}
         ${ed ? `<input class="fi-titulo-in" data-fi-campo="nombre" value="${esc(it.nombre)}">` : `<h2 class="fi-titulo">${esc(it.nombre)}</h2>`}
         ${props(d, it, esOp, ed)}
         <div class="fi-sec">
