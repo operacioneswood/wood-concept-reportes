@@ -49,8 +49,8 @@
   window.PV_ORDEN_INICIAL = { k: 'nombre', dir: 1 };
   window.PV_GRUPOS_INICIAL = { 'diseño': true, 'en instalación': true, 'proyecto terminado': true };
 
-  // Abre la vista al entrar (en Diseño lo hace el menú)
-  document.addEventListener('DOMContentLoaded', () => {
+  // Abre la vista al entrar (en Diseño lo hace el menú). En Planta la pestaña se abre al tocarla.
+  if (!window.PV_NO_AUTOABRIR) document.addEventListener('DOMContentLoaded', () => {
     const b = document.querySelector('.nav-btn[data-screen="proyectos"]');
     if (b) setTimeout(() => b.click(), 0);
   });
