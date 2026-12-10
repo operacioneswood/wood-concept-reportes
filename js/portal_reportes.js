@@ -147,7 +147,12 @@
 
   ClickUpIntegration.fetchParsedTasks = async function (id, opts) {
     const prog = msg => { if (opts && opts.onProgress) opts.onProgress(msg); };
-    const V = typeof VistaProyectos !== 'undefined' ? VistaProyectos : null;
+    // Al abrir la página, la sincronización arranca antes que el portal: se espera hasta 12 s
+    let V = null;
+    for (let t0 = Date.now(); Date.now() - t0 < 12000; await new Promise(r => setTimeout(r, 250))) {
+      V = typeof VistaProyectos !== 'undefined' ? VistaProyectos : null;
+      if (V && V.sb) break;
+    }
     if (!V || !V.sb) throw new Error('El portal todavía no está listo. Espera unos segundos y vuelve a sincronizar.');
     prog('Leyendo del portal…');
     const { data } = await V.sb.auth.getSession();
