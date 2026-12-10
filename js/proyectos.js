@@ -309,7 +309,7 @@ const VistaProyectos = {
         <div>
           <h1 class="pv-titulo">Proyectos</h1>
           <div class="pv-sub">${total} proyecto${total !== 1 ? 's' : ''} · actualizado a las ${hora}
-            <span class="pv-chip-lectura" title="Mientras ClickUp sea el sistema oficial, los cambios se hacen en ClickUp y llegan aquí en unos minutos.">Solo lectura · copia de ClickUp</span>
+            <span class="pv-chip-lectura" title="${this.nivel === 'editar' ? 'Puedes editar aquí, pero ClickUp sigue siendo el sistema oficial: lo que cambies en ítems copiados de ClickUp no llega a ClickUp y la próxima sincronización puede pisarlo.' : 'Mientras ClickUp sea el sistema oficial, los cambios se hacen en ClickUp y llegan aquí en unos minutos.'}">${this.nivel === 'editar' ? 'Modo prueba · ClickUp sigue siendo el oficial' : 'Solo lectura · copia de ClickUp'}</span>
           </div>
         </div>
         <div class="pv-usuario">
