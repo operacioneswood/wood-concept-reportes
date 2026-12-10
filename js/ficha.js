@@ -166,7 +166,7 @@
           ${d.sub.length ? `<span class="fi-cnt" title="Subtareas">⤷ ${d.sub.length}</span>` : ''}
           ${d.adj.length ? `<span class="fi-cnt" title="Adjuntos">📎 ${d.adj.length}</span>` : ''}
           <span class="fi-esp"></span>
-          <a class="fi-enlace" href="${CLICKUP(it.id)}" target="_blank" rel="noopener">Abrir en ClickUp ↗</a>
+          ${it.origen === 'portal' ? '' : '<a class="fi-enlace" href="' + CLICKUP(it.id) + '" target="_blank" rel="noopener">Abrir en ClickUp ↗</a>'}
           <button class="fi-x" data-fi="cerrar" title="Cerrar (Esc)">✕</button>
         </div>
         ${!ed ? `<div class="fi-lectura">${d.oficial ? 'Tu usuario solo puede ver este ítem.' : 'Solo lectura: ClickUp sigue siendo el sistema oficial. Aquí puedes ver todo y usar el chat.'}</div>` : ''}
