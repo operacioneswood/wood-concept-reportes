@@ -269,7 +269,7 @@ const VistaProyectos = {
       yo:        !!u.yo,
       cerrados:  !!u.cerrados,
       orden:     u.orden || window.PV_ORDEN_INICIAL || { k: 'nombre', dir: 1 },
-      grupos:    u.grupos || { 'proyecto terminado': true },   // true = contraído
+      grupos:    u.grupos || window.PV_GRUPOS_INICIAL || { 'proyecto terminado': true },   // true = contraído (fabrica.html deja contraídos los suyos la primera vez)
       abiertos:  new Set(u.abiertos || []),                    // proyectos abiertos
       filtros:   Array.isArray(u.filtros) ? u.filtros : [],               // filtros del panel (filtros.js)
       ocultas:   new Set(u.ocultas || window.PV_OCULTAS_INICIAL || []),   // columnas ocultas (ventas.html deja solo las suyas la primera vez)
@@ -433,6 +433,8 @@ const VistaProyectos = {
       }
       case 'numero':
         return `<span class="pv-num">${this._esc(v)}</span>`;
+      case 'casilla':
+        return v === true || v === 'true' ? '<span class="pv-check" style="color:#2e7d32;font-weight:700" title="Marcado">✓</span>' : '';
       case 'desplegable': {
         const campo = this.campos.get(c.k);
         const op = campo && (campo.opciones || []).find(o => o.id === v);
@@ -520,6 +522,7 @@ const VistaProyectos = {
         case 'prioridad':   return PV_PRIORIDAD[v]?.o ?? 9;
         case 'fecha': case 'nativo-fecha': return new Date(v).getTime();
         case 'numero':      return Number(v);
+        case 'casilla':     return v === true || v === 'true' ? 1 : 0;
         case 'comentarios': return Number(v);
         case 'asignados':   return this._norm(v.map(id => this.usuarios.get(id)?.nombre || '').join(' '));
         case 'desplegable': return this._norm((this.campos.get(k)?.opciones || []).find(o => o.id === v)?.nombre || '');
