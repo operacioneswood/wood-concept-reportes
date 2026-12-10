@@ -510,8 +510,8 @@
     S.fuente = f ? f.name : null;
     S.arch = f && !S.excel ? f : null; S.paginas = d ? d.paginas : 0; S.datos = d; S.p = p;
     // El N.º de OP sigue la posición del ítem en la cotización (25294-01, -02…); se puede cambiar
-    S.ops = d ? d.items.map(i => ({ inc: true, sfx: String(i.pos).padStart(2, '0'), cant: i.cantidad || 1, nombre: i.nombre, monto: i.total == null ? '' : i.total, nivel: nivelCalc(base(i.total, i.cantidad || 1)), nivelManual: false, acabado: i.acabado || '' }))
-              : [{ inc: true, sfx: '01', cant: 1, nombre: '', monto: '', nivel: '', nivelManual: false, acabado: '', manual: true }];
+    S.ops = d ? d.items.map(i => ({ inc: true, sfx: '', sfxManual: false, cant: i.cantidad || 1, nombre: i.nombre, monto: i.total == null ? '' : i.total, nivel: nivelCalc(base(i.total, i.cantidad || 1)), nivelManual: false, acabado: i.acabado || '' }))
+              : [{ inc: true, sfx: '', sfxManual: false, cant: 1, nombre: '', monto: '', nivel: '', nivelManual: false, acabado: '', manual: true }];
     pintarForm();
     buscar();
   }
@@ -523,7 +523,7 @@
   function filaOP(o, i) {
     return '<tr data-i="' + i + '"' + (o.inc ? '' : ' class="off"') + '>'
       + '<td><input type="checkbox" data-f="inc"' + (o.inc ? ' checked' : '') + ' title="Crear esta OP"></td>'
-      + '<td class="cz-noop"><span class="cz-pre"></span><input class="pf-in cz-sfx" type="text" data-f="sfx" value="' + esc(o.sfx) + '" maxlength="4" autocomplete="off" title="Número de la OP dentro de la cotización"></td>'
+      + '<td class="cz-noop"><span class="cz-pre"></span><input class="pf-in cz-sfx" type="text" data-f="sfx" value="' + esc(o.sfx) + '" maxlength="4" autocomplete="off" title="Se numera solo en orden. Si juntas OPs (desmarcas una), las siguientes se recorren. Si escribes un número, se respeta y la cuenta sigue desde ahí; borra el número para volver a numerar solo."></td>'
       + '<td><input class="pf-in" type="text" data-f="nombre" value="' + esc(o.nombre) + '" autocomplete="off"></td>'
       + '<td class="cz-cant" title="Cantidad en la cotización">' + (o.cant > 1 ? '×' + esc(o.cant) + '<br><small>' + usd(base(o.monto, o.cant)) + ' c/u</small>' : '') + '</td>'
       + '<td><input class="pf-in cz-num" type="number" min="0" step="any" data-f="monto" value="' + esc(o.monto) + '"></td>'
@@ -571,9 +571,20 @@
     if (!host || S.paso !== 'form') return;
     const num = String(S.p.numero || '').trim() || '?????';
     const filas = host.querySelectorAll('#cz-ops tr');
+    // Los N.º de OP se numeran solos en orden entre las OPs que se van a crear: si una se junta con otra
+    // (se desmarca), las siguientes se recorren. Un número escrito a mano se respeta y la cuenta sigue desde ahí.
+    let cuenta = 0;
+    S.ops.forEach(o => {
+      if (!o.inc) return;
+      if (o.sfxManual && String(o.sfx).trim() !== '') { const k = parseInt(o.sfx, 10); cuenta = isNaN(k) ? cuenta + 1 : k; }
+      else { cuenta++; o.sfx = String(cuenta).padStart(2, '0'); }
+    });
     S.ops.forEach((o, i) => {
       const tr = filas[i]; if (!tr) return;
       tr.classList.toggle('off', !o.inc);
+      const si = tr.querySelector('.cz-sfx'), v = o.inc ? o.sfx : '';
+      if (si.value !== v) si.value = v;
+      si.disabled = !o.inc;
       tr.querySelector('.cz-pre').textContent = num + '-';
       tr.querySelector('.cz-warn').hidden = !(Number(base(o.monto, o.cant)) > tope());
     });
@@ -668,7 +679,8 @@
     const tr = t.closest && t.closest('tr[data-i]');
     if (!tr || !t.dataset.f) return;
     const o = S.ops[+tr.dataset.i], f = t.dataset.f;
-    if (f === 'nombre' || f === 'acabado' || f === 'sfx') o[f] = t.value;
+    if (f === 'nombre' || f === 'acabado') o[f] = t.value;
+    else if (f === 'sfx') { o.sfx = t.value; o.sfxManual = t.value.trim() !== ''; }   // vacío = vuelve a numerarse solo
     else if (f === 'monto') {
       o.monto = t.value;
       if (!o.nivelManual) { o.nivel = nivelOP(o); tr.querySelector('[data-f="nivel"]').value = o.nivel; }
@@ -703,8 +715,7 @@
     if (a === 'cerrar') cerrar();
     else if (a === 'manual') { e.preventDefault(); armar(null, null); }
     else if (a === 'agregar') {
-      const sig = Math.max(0, ...S.ops.map(o => parseInt(o.sfx, 10) || 0)) + 1;
-      S.ops.push({ inc: true, sfx: String(sig).padStart(2, '0'), cant: 1, nombre: '', monto: '', nivel: '', nivelManual: false, acabado: '', manual: true });
+      S.ops.push({ inc: true, sfx: '', sfxManual: false, cant: 1, nombre: '', monto: '', nivel: '', nivelManual: false, acabado: '', manual: true });
       host.querySelector('#cz-ops').insertAdjacentHTML('beforeend', filaOP(S.ops[S.ops.length - 1], S.ops.length - 1));
       refrescar();
       const u = host.querySelectorAll('#cz-ops tr'); const l = u[u.length - 1]; if (l) l.querySelector('[data-f="nombre"]').focus();
