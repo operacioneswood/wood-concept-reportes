@@ -391,7 +391,7 @@ const VistaProyectos = {
     }
     const est = this._estado(it);
     nombre += `<span class="pv-punto" style="background:${this._esc(est.color)}" title="${this._esc(est.nombre)}"></span>`;
-    nombre += `<a class="pv-nombre" href="https://app.clickup.com/t/${encodeURIComponent(it.id)}" target="_blank" rel="noopener" title="Abrir en ClickUp">${this._resaltar(it.nombre)}</a>`;
+    nombre += `<a class="pv-nombre"${it.origen === 'portal' ? '' : ' href="https://app.clickup.com/t/' + encodeURIComponent(it.id) + '" target="_blank" rel="noopener" title="Abrir en ClickUp"'}>${this._resaltar(it.nombre)}</a>`;
     if (!esOp && todas.length) {
       nombre += `<span class="pv-nops" title="${this._esc(this._resumenOps(todas))}">⤷ ${todas.length}</span>`;
       if (it.avance != null) {
