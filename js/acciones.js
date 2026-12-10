@@ -4,8 +4,7 @@
 //   En un PROYECTO:  ＋ Añadir OP (subtarea)   ✎ Editar el nombre   🗑 Borrar
 //   En una OP:                                 ✎ Editar el nombre   🗑 Borrar
 //
-// Quién ve ✎ y ＋: los mismos que editan en la tabla (administradores mientras
-// ClickUp sea el sistema oficial; después, todos los que tengan nivel "editar").
+// Quién ve ✎ y ＋: los mismos que editan en la tabla (todos los que tengan nivel "editar").
 // 🗑 Borrar: solo administradores (la base también lo exige).
 //
 // Lo que viene de ClickUp no se puede borrar hasta que el portal sea el oficial
@@ -22,7 +21,7 @@
 
   let oficial = false, leido = false, avisadoPrueba = false;
   const esAdm = () => !!(V.yo && V.yo.es_admin);
-  const puede = () => V.nivel === 'editar' && (oficial || esAdm());
+  const puede = () => V.nivel === 'editar';   // la base decide qué le toca a cada quien; ya no hace falta ser administrador
   const puedeBorrar = () => V.nivel === 'editar' && esAdm();
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
