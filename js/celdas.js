@@ -8,9 +8,8 @@
 //   Estado · Prioridad · Asignados · Fecha inicio / límite · campos de tipo
 //   fecha, texto, número, desplegable y casilla.
 //
-// Quién puede: administradores mientras ClickUp sea el sistema oficial
-// (modo prueba); todos los que tengan nivel "editar" cuando el portal sea el
-// oficial. La base rechaza lo que no le toque a cada quien.
+// Quién puede: todos los que tengan nivel "editar" (también en modo prueba).
+// La base rechaza lo que no le toque a cada quien (cada campo es de un área).
 //
 // Necesita proyectos.js y ficha.js cargados antes. Si algo falla, la tabla
 // sigue igual (solo lectura).
@@ -22,7 +21,7 @@
 
   let oficial = false, leido = false, avisadoPrueba = false;
   const esAdm = () => !!(V.yo && V.yo.es_admin);
-  const puede = () => V.nivel === 'editar' && (oficial || esAdm());
+  const puede = () => V.nivel === 'editar';   // la base decide qué le toca a cada quien (por área); ya no hace falta ser administrador
 
   async function leerOficial() {
     try {
