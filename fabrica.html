@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Wood Concept · Fábrica</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/proyectos.css">
+  <link rel="stylesheet" href="css/simulador.css">
+  <link rel="stylesheet" href="css/filtros.css">
+  <link rel="stylesheet" href="css/vistas.css">
+  <link rel="stylesheet" href="css/ficha.css">
+  <link rel="stylesheet" href="css/celdas.css">
+</head>
+<body>
+
+  <!-- Bitácora de Fábrica: la misma vista Proyectos de Diseño, con las columnas de la vista "Fabrica" de ClickUp -->
+  <nav class="app-nav">
+    <div class="nav-brand">
+      <span class="brand-monogram">WC</span>
+      <span class="brand-name">Wood Concept</span>
+      <span class="brand-sep">·</span>
+      <span class="brand-sub">Fábrica</span>
+    </div>
+    <div class="nav-links">
+      <button class="nav-btn active" data-screen="proyectos">Proyectos</button>
+    </div>
+    <div class="nav-saved" id="nav-saved"></div>
+  </nav>
+
+  <div class="app-body">
+    <div id="screen-proyectos" class="screen screen-active">
+      <div class="pv-wrap" id="pv-body"></div>
+    </div>
+  </div>
+
+  <div id="chart-tooltip" class="chart-tooltip"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- Esto va ANTES de proyectos.js: le dice que esta es la bitácora de Fábrica -->
+  <script>
+    window.PV_BITACORA = 'fabrica';
+    window.PV_NOMBRE = 'Fábrica';
+  </script>
+  <script src="js/proyectos.js"></script>
+  <script src="js/simulador.js"></script>
+  <script src="js/filtros.js"></script>
+  <script src="js/vistas.js"></script>
+  <script src="js/ajustes.js"></script>
+  <script src="js/ficha.js"></script>
+  <script src="js/celdas.js"></script>
+  <script src="js/edicion.js"></script>
+  <script src="js/fabrica.js"></script>
+</body>
+</html>
