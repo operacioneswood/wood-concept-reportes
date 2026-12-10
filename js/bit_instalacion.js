@@ -6,6 +6,8 @@
 //   Fecha límite, Estado, NO. OP, Fecha de Empaque, ENVIO PARA INSTALACION, INICIO DE INSTALACIÓN,
 //   INSTALADORES, Nivel, Acabado.
 // Las demás columnas siguen disponibles en "Columnas ▾" (apagadas).
+// Además, solo muestra lo que está en fábrica o en instalación: OPs desde "enviado a fábrica"
+// en adelante, y los proyectos que tengan al menos una así (Diseño y Ventas no aparecen aquí).
 // Va después de proyectos.js y ajustes.js, y antes de que la vista arranque.
 // ─────────────────────────────────────────────────────────────
 (function () {
@@ -29,4 +31,29 @@
   window.PV_OCULTAS_INICIAL = PV_COLUMNAS.filter(c => !ORDEN.includes(c.k)).map(c => c.k);
   window.PV_ORDEN_INICIAL = { k: 'nombre', dir: 1 };
   window.PV_GRUPOS_INICIAL = { 'proyecto terminado': true };
+
+  // Solo fábrica e instalación: quita las OPs anteriores a "enviado a fábrica" y los proyectos que se quedan sin OPs
+  function soloFabricaEInstalacion(V) {
+    const d = V.datos;
+    if (!d || d._soloFabInst || !V.estados || !V.estados.op) return;
+    const desde = V.estados.op.get('enviado a fábrica');
+    if (!desde) return;                                              // si el estado no existe, no se filtra nada
+    const orden = o => { const e = V.estados.op.get(o.estado_base || o.estado); return e ? e.orden : 9999; };
+    d.ops = d.ops.filter(o => orden(o) >= desde.orden);
+    const con = new Set(d.ops.map(o => o.padre_id));
+    d.proyectos = d.proyectos.filter(p => con.has(p.id));
+    V.opsDe = new Map();
+    for (const o of d.ops) {
+      if (!V.opsDe.has(o.padre_id)) V.opsDe.set(o.padre_id, []);
+      V.opsDe.get(o.padre_id).push(o);
+    }
+    d._soloFabInst = true;
+  }
+  if (typeof VistaProyectos !== 'undefined' && typeof VistaProyectos.dibujar === 'function') {
+    const dibujarOriginal = VistaProyectos.dibujar;
+    VistaProyectos.dibujar = function () {
+      try { soloFabricaEInstalacion(this); } catch (e) { console.error('Bitácora de Instalación: filtro', e); }
+      return dibujarOriginal.apply(this, arguments);
+    };
+  }
 })();
