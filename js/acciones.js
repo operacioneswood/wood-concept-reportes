@@ -36,8 +36,8 @@
   // ── Estilos ─────────────────────────────────────────────
   const css = document.createElement('style');
   css.textContent = [
-    '.pv-acc { display: none; align-items: center; gap: 4px; margin-left: 10px; flex: none; }',
-    'tr.pv-fila:hover .pv-acc, .pv-acc.fijo { display: inline-flex; }',
+    '.pv-acc { display: inline-flex; visibility: hidden; align-items: center; gap: 4px; margin-left: 10px; flex: none; }',
+    'tr.pv-fila:hover .pv-acc, .pv-acc.fijo { visibility: visible; }',
     '.pv-acc button { width: 26px; height: 24px; padding: 0; border: 1px solid var(--line, #ddd6cc); border-radius: 6px; background: #fff; color: #5b524a; cursor: pointer; font-size: 13px; line-height: 1; }',
     '.pv-acc button:hover { background: #f4eee6; color: #2b2420; }',
     '.pv-acc button[data-acc="borrar"]:hover { background: #fdeceb; color: #b3261e; border-color: #e8b4b0; }',
