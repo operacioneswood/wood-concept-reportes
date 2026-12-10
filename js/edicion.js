@@ -318,8 +318,20 @@
   let canal = null, espera = null, ultimaCarga = 0, ultimoToque = 0, intentos = 0;
 
   // Se anota cuándo fue la última lectura (para el refresco al volver a la pestaña)
+  let pendiente = false;                        // llegó un cambio mientras la pestaña estaba oculta
   const cargarOriginal = V.cargar;
-  V.cargar = function () { ultimaCarga = Date.now(); return cargarOriginal.apply(this, arguments); };
+  V.cargar = function () { ultimaCarga = Date.now(); pendiente = false; return cargarOriginal.apply(this, arguments); };
+
+  // Al volver a la pestaña (en Planta, al tocar "Bitácora") no se dibujan los datos viejos:
+  // si hubo cambios mientras estaba oculta, o los datos tienen más de 10 s, se vuelve a leer
+  const mostrarOriginal = V.mostrar;
+  if (typeof mostrarOriginal === 'function') {
+    V.mostrar = async function () {
+      const r = await mostrarOriginal.apply(this, arguments);
+      if (this.datos && this.yo && !this.cargando && (pendiente || Date.now() - ultimaCarga > 10000)) this.cargar();
+      return r;
+    };
+  }
 
   // Si la persona está escribiendo o tocando algo, no se le redibuja la tabla encima
   ['pointerdown', 'keydown', 'input'].forEach(function (ev) {
@@ -335,7 +347,7 @@
   function refrescar() {
     clearTimeout(espera);
     espera = setTimeout(function intentar() {
-      if (!V.visible || document.hidden || !V.yo) return;
+      if (!V.visible || document.hidden || !V.yo) { pendiente = true; return; }
       if (ocupada()) { espera = setTimeout(intentar, 2500); return; }
       V.cargar();
     }, 700);
