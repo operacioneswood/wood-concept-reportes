@@ -358,7 +358,7 @@
 
   let oficial = false, cfgNivel = null, cfgLeida = false, S = null, host = null, buscaT = null, buscaN = 0;
   const esAdm = () => !!(V.yo && V.yo.es_admin);
-  const puede = () => V.nivel === 'editar' && (oficial || esAdm());
+  const puede = () => V.nivel === 'editar';   // la base decide qué le toca a cada quien; ya no hace falta ser administrador
 
   async function leerConfig() {
     if (cfgLeida) return;
@@ -537,7 +537,7 @@
     const d = S.datos;
     const avisos = (d && d.avisos || []).map(a => '<div class="cz-aviso">⚠ ' + esc(a) + '</div>').join('');
     caja().innerHTML = '<h3>Nueva cotización</h3><div class="cz-cuerpo">'
-      + (!oficial ? '<div class="cz-prueba">Modo prueba (solo administradores): ClickUp sigue siendo el sistema oficial, así que lo que crees aquí no llega a ClickUp ni a Planta. Úsalo para probar, o bórralo después.</div>' : '')
+      + (!oficial ? '<div class="cz-prueba">Modo prueba: ClickUp sigue siendo el sistema oficial, así que lo que crees aquí no llega a ClickUp. Úsalo para probar; después un administrador lo puede borrar.</div>' : '')
       + '<span class="cz-chip">' + (S.fuente ? (S.excel ? '📊 ' : '📄 ') + esc(S.fuente) + (S.paginas ? (S.excel ? ' · ' + S.paginas + ' hoja' + (S.paginas === 1 ? '' : 's') : ' · ' + S.paginas + ' pág.') : '') : 'Sin archivo · llenado a mano') + '</span>'
       + (S.excel && S.arch ? '<span class="cz-chip">📎 Se guardará el PDF: ' + esc(S.arch.name) + '</span>' : '')
       + (S.arch ? '' : '<label class="cz-chip" style="cursor:pointer">＋ Adjuntar el PDF para guardarlo en el proyecto<input type="file" id="cz-file-adj" accept="application/pdf,.pdf" hidden></label>')
