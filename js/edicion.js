@@ -342,7 +342,7 @@
   }
 
   async function conectar() {
-    if (canal || !V.sb || !V.session || !V.yo) return false;
+    if (canal || !V.sb || !V.session) return false;   // no hace falta haber abierto la bitácora: Planta también escucha
     let filtro = 'origen=eq.portal';
     try {
       const r = await V.sb.from('config').select('valor').eq('clave', 'portal_oficial').maybeSingle();
