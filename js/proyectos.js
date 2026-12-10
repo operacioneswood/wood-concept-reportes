@@ -92,7 +92,8 @@ const VistaProyectos = {
 
     this.sb = supabase.createClient(PV_CONFIG.supabaseUrl, PV_CONFIG.supabaseKey, {
       db: { schema: 'portal' },
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
+      auth: Object.assign({ persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
+        window.PV_STORAGE_KEY ? { storageKey: window.PV_STORAGE_KEY } : {}),   // Planta pone su propia llave: allá ya hay otro cliente del mismo proyecto
     });
 
     // El menú de la app ya cambia de pantalla; aquí solo se dibuja.
