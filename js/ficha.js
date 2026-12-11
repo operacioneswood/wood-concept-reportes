@@ -1141,3 +1141,32 @@
     else poner();
   } catch (e) { /* son extras: nunca deben romper la bitácora */ }
 })();
+
+// ── Etiquetas de columna en las tablas del cronograma (en celular cada fila se vuelve tarjeta y necesita el nombre de cada dato) ──
+(function () {
+  try {
+    function etiquetar() {
+      document.querySelectorAll('table.cron-tbl:not([data-etq])').forEach(function (t) {
+        const ths = Array.prototype.map.call(t.querySelectorAll('thead th'), function (h) { return h.textContent.trim(); });
+        if (!ths.length) return;
+        t.setAttribute('data-etq', '1');
+        t.querySelectorAll('tbody tr').forEach(function (tr) {
+          Array.prototype.forEach.call(tr.children, function (td, i) { if (ths[i] && !td.hasAttribute('data-label')) td.setAttribute('data-label', ths[i]); });
+        });
+      });
+    }
+    let esperando = false;
+    function pedir() {
+      if (esperando) return;
+      esperando = true;
+      requestAnimationFrame(function () { esperando = false; etiquetar(); });
+    }
+    function arrancar() {
+      etiquetar();
+      new MutationObserver(function () { if (document.querySelector('table.cron-tbl:not([data-etq])')) pedir(); })
+        .observe(document.body, { childList: true, subtree: true });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', arrancar);
+    else arrancar();
+  } catch (e) { /* es un extra: nunca debe romper la bitácora */ }
+})();
