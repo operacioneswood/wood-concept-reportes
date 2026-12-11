@@ -169,7 +169,7 @@
       </div>`;
     return `<tr class="pv-fila pv-plana ${esOp ? 'pv-op' : 'pv-proyecto'}" data-id="${esc(it.id)}">
       <td class="pv-col-nombre">${celda}</td>
-      ${cols.map(c => `<td class="pv-col-${c.tipo}" data-col="${c.k}">${this._celda(it, c)}</td>`).join('')}
+      ${cols.map(c => `<td class="pv-col-${c.tipo}" data-col="${c.k}" data-label="${this._esc(c.t)}">${this._celda(it, c)}</td>`).join('')}
     </tr>`;
   };
 
