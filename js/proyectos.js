@@ -405,7 +405,7 @@ const VistaProyectos = {
 
     return `<tr class="pv-fila ${esOp ? 'pv-op' : 'pv-proyecto'}" data-id="${this._esc(it.id)}">
       <td class="pv-col-nombre"><div class="pv-nombre-celda">${nombre}</div></td>
-      ${cols.map(c => `<td class="pv-col-${c.tipo}" data-col="${c.k}">${this._celda(it, c)}</td>`).join('')}
+      ${cols.map(c => `<td class="pv-col-${c.tipo}" data-col="${c.k}" data-label="${this._esc(c.t)}">${this._celda(it, c)}</td>`).join('')}
     </tr>`;
   },
 
