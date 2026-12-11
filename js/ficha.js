@@ -519,8 +519,13 @@
   async function subirArchivos(input) {
     const archivos = [...input.files], campo = input.dataset.campo || null;
     input.value = '';
+    return subirA(F.id, campo, archivos);
+  }
+
+  // Sube archivos a un ítem (desde la ficha o desde la celda de la tabla)
+  async function subirA(itemId, campo, archivos) {
     if (!archivos.length) return;
-    const itemId = F.id, bucket = V.sb.storage.from('portal-adjuntos');
+    const bucket = V.sb.storage.from('portal-adjuntos');
     let n = 0;
     for (const f of archivos) {
       if (f.size > 50 * 1024 * 1024) { aviso(f.name + ' pasa de 50 MB', true); continue; }
@@ -533,7 +538,7 @@
       n++;
     }
     if (n) aviso(n === 1 ? 'Archivo subido' : n + ' archivos subidos');
-    if (F && F.id === itemId) await recargar();
+    if (F && F.id === itemId) await recargar(); else refrescarTabla();
   }
 
   async function abrirAdjunto(ruta) {
@@ -900,6 +905,54 @@
     return r;
   };
   setInterval(() => { if (V.visible && !document.hidden && V.yo) contarAvisos().catch(() => {}); }, 60000);
+
+  // ── Archivos desde la celda de la tabla (📎 subir PDF o planos, como en ClickUp) ──
+  const adjPorCelda = new Map();   // 'itemId|campo' → archivos subidos al portal
+  async function cargarAdjuntosCeldas() {
+    try {
+      const r = await V.sb.from('adjuntos').select('id,item_id,campo,nombre,ruta,url_externa').not('campo', 'is', null).limit(5000);
+      if (r.error || !r.data) return false;
+      adjPorCelda.clear();
+      for (const a of r.data) { const k = a.item_id + '|' + a.campo; if (!adjPorCelda.has(k)) adjPorCelda.set(k, []); adjPorCelda.get(k).push(a); }
+      return true;
+    } catch (e) { return false; }
+  }
+  const celdaOriginal2 = V._celda;
+  V._celda = function (it, c) {
+    if (c && c.tipo === 'adjunto') {
+      try {
+        const base = celdaOriginal2.apply(this, arguments);
+        const propios = (adjPorCelda.get(it.id + '|' + c.k) || []).map(a => a.url_externa
+          ? '<a class="pv-archivo" href="' + esc(a.url_externa) + '" target="_blank" rel="noopener" title="' + esc(a.nombre) + '">📄 ' + esc(corto(a.nombre, 22)) + '</a>'
+          : '<a class="pv-archivo" href="#" data-adjt="' + esc(a.ruta || '') + '" title="' + esc(a.nombre) + '">📄 ' + esc(corto(a.nombre, 22)) + '</a>').join(' ');
+        const subir = V.nivel === 'editar' ? '<label class="pv-subir-celda" title="Subir PDF o archivo">📎<input type="file" multiple hidden data-adjt-campo="' + esc(c.k) + '"></label>' : '';
+        return base + (base && propios ? ' ' : '') + propios + subir;
+      } catch (e) { /* sigue la celda de siempre */ }
+    }
+    return celdaOriginal2.apply(this, arguments);
+  };
+  const cargarOriginal2 = V.cargar;
+  V.cargar = async function () {
+    const r = await cargarOriginal2.apply(this, arguments);
+    try {
+      const habia = adjPorCelda.size > 0;
+      if (await cargarAdjuntosCeldas() && (habia || adjPorCelda.size > 0) && V.visible) V.dibujar();
+    } catch (e) { /* sin archivos esta vez */ }
+    return r;
+  };
+  document.addEventListener('change', e => {
+    const i = e.target;
+    if (!i || !i.matches || !i.matches('input[data-adjt-campo]')) return;
+    const tr = i.closest('tr.pv-fila'), archivos = [...i.files], campo = i.dataset.adjtCampo;
+    i.value = '';
+    if (tr && archivos.length) subirA(tr.dataset.id, campo, archivos).catch(err => aviso(err.message || String(err), true));
+  });
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a[data-adjt]');
+    if (!a) return;
+    e.preventDefault();
+    if (a.dataset.adjt) abrirAdjunto(a.dataset.adjt);
+  });
 
   V.abrirFicha = abrir;
   V.refrescarFicha = () => { if (F) recargar().catch(() => {}); };     // lo usa el cajón de ajustes al cerrar
