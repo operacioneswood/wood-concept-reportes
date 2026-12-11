@@ -28,8 +28,22 @@
 .pv-ct a { color: var(--blue); text-decoration: none; font-weight: 500; }
 .pv-ct a:hover { text-decoration: underline; }
 
+/* ── Celdas que se pueden llenar: iconito como en ClickUp ── */
+.pv-subir-celda { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; border-radius: 6px; cursor: pointer; opacity: .6; font-size: 15px; vertical-align: middle; }
+.pv-subir-celda:hover { opacity: 1; background: #f4eee6; }
+.pv-editable tr.pv-fila td.pv-col-fecha:empty::after,
+.pv-editable tr.pv-fila td.pv-col-nativo-fecha:empty::after {
+  content: ""; display: inline-block; width: 20px; height: 20px; vertical-align: middle; opacity: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a7f73' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='2.5'/%3E%3Cpath d='M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.pv-editable tr.pv-fila:hover td.pv-col-fecha:empty::after,
+.pv-editable tr.pv-fila:hover td.pv-col-nativo-fecha:empty::after { opacity: .7; }
+
 /* ── Pantallas táctiles (celular y tablet): dedos, no mouse ── */
 @media (pointer: coarse) {
+  html body .pv-editable tr.pv-fila td.pv-col-fecha:empty::after, html body .pv-editable tr.pv-fila td.pv-col-nativo-fecha:empty::after { opacity: .65; }
+  html body .pv-editable tr.pv-fila td.pv-col-texto:empty::after, html body .pv-editable tr.pv-fila td.pv-col-numero:empty::after, html body .pv-editable tr.pv-fila td.pv-col-desplegable:empty::after, html body .pv-editable tr.pv-fila td.pv-col-asignados:empty::after, html body .pv-editable tr.pv-fila td.pv-col-prioridad:empty::after { content: "＋"; color: #c9bfb0; font-size: 18px; }
+  html body .pv-subir-celda { min-width: 36px; height: 36px; font-size: 18px; }
   html body .pv-toggle, html body .pv-btn, html body .pv-btn-sec, html body .pv-vtab, html body .pv-vmas, html body .pv-vnueva { min-height: 40px; }
   html body .pv-th { padding: 8px 0; }
   html body .pv-caret-btn { padding: 8px 10px; }
@@ -74,7 +88,7 @@
   html body .pv-vtab-w, html body .pv-vtab { flex: none; }
 
   /* Tabla: igual que en la computadora y que la app de ClickUp. Filas compactas, el nombre queda fijo a la izquierda y las demás columnas se deslizan de lado */
-  html body .pv-tabla-wrap { overflow: auto; max-height: none; -webkit-overflow-scrolling: touch; border-radius: 10px; }
+  html body .pv-tabla-wrap { overflow: auto; max-height: calc(100vh - 10px); max-height: calc(100dvh - 10px); -webkit-overflow-scrolling: touch; border-radius: 10px; }
   html body .pv-tabla { font-size: 14px; }
   html body .pv-tabla th, html body .pv-tabla td { height: 46px; padding: 0 12px; }
   html body .pv-tabla thead th { height: 36px; }
