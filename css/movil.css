@@ -73,29 +73,20 @@
   html body .pv-vistas::-webkit-scrollbar { display: none; }
   html body .pv-vtab-w, html body .pv-vtab { flex: none; }
 
-  /* Tabla → tarjetas */
-  html body .pv-tabla-wrap { overflow: visible; max-height: none; border: 0; background: transparent; border-radius: 0; }
-  html body .pv-tabla, html body .pv-tabla tbody, html body .pv-tabla tr, html body .pv-tabla td { display: block; width: auto; min-width: 0; max-width: none; }
-  html body .pv-tabla { width: 100%; }
-  html body .pv-tabla thead { display: none; }
-  html body .pv-tabla td { height: auto; white-space: normal; border: 0; padding: 0; }
-  html body .pv-tabla tbody.pv-grupo { margin-bottom: 6px; }
-  html body .pv-tabla .pv-fila-grupo td { height: auto; padding: 10px 2px 6px; background: transparent; }
-  html body .pv-grupo-btn { position: static; min-height: 40px; }
-
-  html body .pv-tabla tr.pv-fila { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin: 0 0 8px; }
-  html body .pv-tabla tr.pv-fila:hover td, html body .pv-tabla tr.pv-fila:hover td.pv-col-nombre { background: transparent; }
-  html body .pv-tabla tr.pv-op { margin-left: 14px; border-left: 3px solid var(--border); border-radius: 4px 12px 12px 4px; background: #fdfcfa; }
-  html body .pv-tabla td.pv-col-nombre { position: static; grid-column: 1 / -1; background: transparent; border: 0; min-width: 0; max-width: none; }
-  html body .pv-tabla tr.pv-fila td[data-col]:empty { display: none; }
-  html body .pv-tabla tr.pv-fila td[data-col]::before { content: attr(data-label); display: block; font-size: 10.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; margin-bottom: 2px; }
-  html body .pv-tabla tr.pv-fila td.pv-col-texto, html body .pv-tabla tr.pv-fila td.pv-col-contactos { grid-column: 1 / -1; }
-
-  html body .pv-nombre-celda { flex-wrap: wrap; overflow: visible; row-gap: 4px; }
-  html body .pv-nombre { flex: 1 1 60%; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
-  html body .pv-sangria { display: none; }
-  html body .pv-texto { max-width: 100%; white-space: normal; }
-  html body .pv-padre { max-width: none; white-space: normal; }
+  /* Tabla: igual que en la computadora y que la app de ClickUp. Filas compactas, el nombre queda fijo a la izquierda y las demás columnas se deslizan de lado */
+  html body .pv-tabla-wrap { overflow: auto; max-height: none; -webkit-overflow-scrolling: touch; border-radius: 10px; }
+  html body .pv-tabla { font-size: 14px; }
+  html body .pv-tabla th, html body .pv-tabla td { height: 46px; padding: 0 12px; }
+  html body .pv-tabla thead th { height: 36px; }
+  html body .pv-tabla .pv-fila-grupo td { height: 50px; }
+  html body .pv-col-nombre { min-width: 200px; max-width: 78vw; }
+  html body .pv-nombre-celda { gap: 5px; }
+  html body .pv-avance, html body .pv-avance-n, html body .pv-icono { display: none; }
+  html body .pv-acc { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); margin: 0; background: #fff; padding: 3px; border-radius: 8px; box-shadow: 0 1px 6px rgba(0, 0, 0, .18); z-index: 1; }
+  html body .pv-acc button { width: 34px; height: 34px; }
+  html body .pv-nombre { font-size: 14px; }
+  html body .pv-sangria { width: 18px; }
+  html body .pv-grupo-btn { min-height: 40px; }
   html body .pv-ct { flex-wrap: wrap; }
   html body .pv-ct a { display: inline-flex; align-items: center; min-height: 36px; }
 
