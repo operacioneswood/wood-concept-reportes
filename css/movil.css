@@ -234,4 +234,6 @@ html body .nav-drive .nav-drive-caret { font-size: 9px; margin-left: 3px; color:
 
   /* Cronograma: la tabla queda como en la computadora; si no cabe, se desliza hacia la derecha (el nombre del bloque se queda quieto) */
   html body .cron-tbl { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  html body .cron-tbl th:first-child, html body .cron-tbl td:first-child { position: sticky; left: 0; z-index: 2; background-color: var(--card, #fff); box-shadow: 1px 0 0 var(--divider, #eee); }
+  html body .cron-tbl thead th:first-child { background-color: var(--bg, #faf9f7); z-index: 3; }
 }
