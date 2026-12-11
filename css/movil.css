@@ -232,16 +232,6 @@ html body .nav-drive .nav-drive-caret { font-size: 9px; margin-left: 3px; color:
   html body .asign-card-add .asign-select { flex: 1 1 42%; min-width: 130px; font-size: 16px; }
   html body .asign-card-add .asign-date { flex: 1 1 100%; font-size: 16px; }
 
-  /* Cronograma: cada fila de la tabla pasa a ser una tarjeta */
-  html body .cron-block { overflow: hidden; }
-  html body .cron-tbl, html body .cron-tbl tbody { display: block; width: 100%; min-width: 0; }
-  html body .cron-tbl thead { display: none; }
-  html body .cron-tbl tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; padding: 12px 14px; border-bottom: 1px solid var(--divider); }
-  html body .cron-tbl td { display: block; min-width: 0; padding: 0; border: 0; white-space: normal; text-align: left; }
-  html body .cron-tbl td::before { content: attr(data-label); display: block; margin-bottom: 2px; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
-  html body .cron-tbl td:first-child::before, html body .cron-tbl td.cron-name::before, html body .cron-tbl td:not([data-label])::before { display: none; }
-  html body .cron-tbl td:first-child { font-weight: 700; }
-  html body .cron-tbl td.cron-name, html body .cron-tbl td:has(input[type="text"]), html body .cron-tbl td:has(textarea) { grid-column: 1 / -1; }
-  html body .cron-tbl td:has(.cron-date-inp) + td.cron-fecha-lbl { display: none; }
-  html body .cron-tbl input[type="text"], html body .cron-tbl input[type="date"] { width: 100%; box-sizing: border-box; font-size: 16px; min-height: 38px; }
+  /* Cronograma: la tabla queda como en la computadora; si no cabe, se desliza hacia la derecha (el nombre del bloque se queda quieto) */
+  html body .cron-tbl { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 }
