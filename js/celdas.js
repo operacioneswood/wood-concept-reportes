@@ -93,6 +93,10 @@
     document.body.appendChild(i);
     i.addEventListener('change', () => { const v = i.value || null; i.remove(); cuando(v); });
     i.addEventListener('blur', () => setTimeout(() => i.remove(), 200));
+    // En el celular, cancelar el calendario no avisa con "blur": se cierra con "cancel" o al tocar fuera
+    i.addEventListener('cancel', () => i.remove());
+    const fuera = e => { if (!i.isConnected) { document.removeEventListener('pointerdown', fuera, true); return; } if (e.target !== i) { i.remove(); document.removeEventListener('pointerdown', fuera, true); } };
+    setTimeout(() => document.addEventListener('pointerdown', fuera, true), 400);
     i.focus();
     try { i.showPicker(); } catch (e) { /* queda el campo para escribir la fecha */ }
   }
