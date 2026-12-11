@@ -162,3 +162,10 @@
   html body .pf-menu { max-width: calc(100vw - 16px); }
   html body .pv-modal-c { width: calc(100vw - 20px); }
 }
+
+/* ── Enlace externo en la barra de Diseño (Archivo estándar de cortes) ── */
+html body .nav-ext { display: inline-block; padding: 6px 14px; border-radius: 6px; font: 500 13px Inter, "DM Sans", sans-serif; color: var(--muted); text-decoration: none; white-space: nowrap; transition: background 0.15s, color 0.15s; }
+html body .nav-ext:hover { background: var(--divider); color: var(--text); }
+@media (max-width: 760px) {
+  html body .nav-ext.nav-ext { display: block; padding: 8px 6px; font-size: 12.5px; line-height: 1.15; text-align: center; white-space: normal; }
+}
