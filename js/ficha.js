@@ -1170,3 +1170,213 @@
     else arrancar();
   } catch (e) { /* es un extra: nunca debe romper la bitácora */ }
 })();
+
+
+// ── Asistente de datos: chat con Claude que contesta preguntas sobre los datos del portal ──
+// Solo lo ven los administradores (por ahora). Habla con /api/agente del portal con tu sesión.
+(function () {
+  try {
+    if (window.__wcAgente) return;
+    window.__wcAgente = true;
+    const LLAVE = 'wc_agente_chat';
+    const API = (location.hostname === 'wood-concept-bitacoras.vercel.app' ? '' : 'https://wood-concept-bitacoras.vercel.app') + '/api/agente';
+    const SUGERENCIAS = [
+      '¿Cuántas OPs se enviaron a fábrica en los últimos 35 días?',
+      '¿Cuántas OPs se aprobaron en las últimas 2 semanas?',
+      '¿Qué OPs están hoy en empaque?',
+      '¿Cuántas OPs hay en cada estado?'
+    ];
+    const ICONO = '<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.5-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 11.5h7M8.5 14.5h4.5"/></svg>';
+
+    let panel = null, ocupado = false, msgs = [];
+    try { msgs = JSON.parse(sessionStorage.getItem(LLAVE) || '[]'); if (!Array.isArray(msgs)) msgs = []; } catch (e) { msgs = []; }
+    function guardar() { try { sessionStorage.setItem(LLAVE, JSON.stringify(msgs.slice(-24))); } catch (e) { /* sin almacenamiento */ } }
+
+    function getSb() {
+      try { return (typeof VistaProyectos !== 'undefined' && VistaProyectos && VistaProyectos.sb) || null; } catch (e) { return null; }
+    }
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function neg(s) { return s.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>'); }
+    function md(t) {
+      const lineas = esc(t).split('\n');
+      let h = '', lista = false;
+      lineas.forEach(function (l) {
+        const m = /^\s*[-•]\s+(.*)$/.exec(l);
+        if (m) { if (!lista) { h += '<ul>'; lista = true; } h += '<li>' + neg(m[1]) + '</li>'; }
+        else { if (lista) { h += '</ul>'; lista = false; } if (l.trim()) h += '<p>' + neg(l) + '</p>'; }
+      });
+      if (lista) h += '</ul>';
+      return h;
+    }
+    function burbuja(m) {
+      if (m.role === 'user') return '<div class="wc-ag-b wc-ag-u">' + esc(m.content).replace(/\n/g, '<br>') + '</div>';
+      let h = '<div class="wc-ag-b wc-ag-a' + (m.err ? ' wc-ag-e' : '') + '">' + md(m.content);
+      if (m.consultas && m.consultas.length) {
+        h += '<details><summary>Cómo lo calculé (' + m.consultas.length + (m.consultas.length === 1 ? ' consulta' : ' consultas') + ')</summary>';
+        m.consultas.forEach(function (c) {
+          h += '<div class="wc-ag-q">' + (c.motivo ? '<i>' + esc(c.motivo) + '</i>' : '') + '<pre>' + esc(c.sql) + '</pre><small>' + (c.error ? 'Error: ' + esc(c.error) : (c.filas + ' fila(s)')) + '</small></div>';
+        });
+        h += '</details>';
+      }
+      return h + '</div>';
+    }
+    function pintar() {
+      if (!panel) return;
+      const cont = panel.querySelector('.wc-ag-m');
+      let h = '';
+      if (!msgs.length) {
+        h = '<div class="wc-ag-vacio"><p>Pregúntame lo que quieras saber de los datos: fechas, estados, proyectos, OPs…</p>'
+          + SUGERENCIAS.map(function (q) { return '<button type="button" class="wc-ag-sug" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>';
+      } else h = msgs.map(burbuja).join('');
+      if (ocupado) h += '<div class="wc-ag-b wc-ag-a wc-ag-pensando">Consultando los datos<span>.</span><span>.</span><span>.</span></div>';
+      cont.innerHTML = h;
+      cont.scrollTop = cont.scrollHeight;
+      const bt = panel.querySelector('.wc-ag-send');
+      if (bt) bt.disabled = ocupado;
+    }
+    function historia() {
+      return msgs.filter(function (m) { return !m.err; }).slice(-12).map(function (m) { return { role: m.role, content: m.content }; });
+    }
+    async function enviar(texto) {
+      texto = String(texto || '').trim();
+      if (!texto || ocupado) return;
+      msgs.push({ role: 'user', content: texto });
+      ocupado = true; guardar(); pintar();
+      try {
+        const sb = getSb();
+        if (!sb) throw new Error('sin_sb');
+        const s = await sb.auth.getSession();
+        const tk = s && s.data && s.data.session && s.data.session.access_token;
+        if (!tk) throw new Error('sin_sesion');
+        const ctl = new AbortController();
+        const t = setTimeout(function () { ctl.abort(); }, 65000);
+        let r;
+        try {
+          r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk }, body: JSON.stringify({ mensajes: historia() }), signal: ctl.signal });
+        } finally { clearTimeout(t); }
+        let j = null;
+        try { j = await r.json(); } catch (e) { j = null; }
+        if (r.ok && j && j.respuesta) msgs.push({ role: 'assistant', content: j.respuesta, consultas: j.consultas || [] });
+        else msgs.push({ role: 'assistant', content: (j && j.mensaje) || ('No pude contestar (error ' + r.status + ').'), err: true });
+      } catch (e) {
+        msgs.push({ role: 'assistant', err: true, content: e && e.name === 'AbortError'
+          ? 'La consulta tardó demasiado. Prueba con algo más concreto.'
+          : 'No pude conectar con el agente. Revisa tu conexión y que tu sesión siga abierta.' });
+      }
+      ocupado = false; guardar(); pintar();
+    }
+
+    function estilos() {
+      if (document.getElementById('wc-agente-css')) return;
+      const st = document.createElement('style');
+      st.id = 'wc-agente-css';
+      st.textContent = [
+        '#wc-ag{position:fixed;right:16px;bottom:16px;width:420px;max-width:calc(100vw - 32px);height:min(640px,calc(100vh - 32px));display:none;flex-direction:column;background:var(--card,#fff);color:var(--text,#1a1a1a);border:1px solid var(--divider,#e5e0d8);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.22);z-index:10000;font-family:inherit;font-size:14px;line-height:1.45}',
+        '#wc-ag .wc-ag-h{display:flex;align-items:center;gap:4px;padding:10px 12px;border-bottom:1px solid var(--divider,#e5e0d8);font-weight:700}',
+        '#wc-ag .wc-ag-h span{flex:1}',
+        '#wc-ag .wc-ag-h button{background:none;border:0;cursor:pointer;font-size:16px;color:inherit;padding:4px 8px;border-radius:8px}',
+        '#wc-ag .wc-ag-m{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}',
+        '#wc-ag .wc-ag-b{max-width:90%;padding:9px 12px;border-radius:12px;overflow-wrap:anywhere}',
+        '#wc-ag .wc-ag-u{align-self:flex-end;background:#1a1a1a;color:#fff}',
+        '#wc-ag .wc-ag-a{align-self:flex-start;background:var(--bg,#f5f3ef);border:1px solid var(--divider,#e5e0d8)}',
+        '#wc-ag .wc-ag-e{border-color:#d9a3a3}',
+        '#wc-ag .wc-ag-a p{margin:0 0 6px}#wc-ag .wc-ag-a p:last-child{margin:0}',
+        '#wc-ag .wc-ag-a ul{margin:4px 0 6px;padding-left:18px}',
+        '#wc-ag details{margin-top:8px;font-size:12px;color:var(--faint,#777)}',
+        '#wc-ag summary{cursor:pointer}',
+        '#wc-ag pre{white-space:pre-wrap;word-break:break-word;background:rgba(0,0,0,.05);padding:6px 8px;border-radius:6px;font-size:11px;margin:4px 0}',
+        '#wc-ag .wc-ag-vacio p{margin:0 0 10px;color:var(--faint,#777)}',
+        '#wc-ag .wc-ag-sug{display:block;width:100%;text-align:left;margin:0 0 6px;padding:8px 10px;border:1px solid var(--divider,#e5e0d8);border-radius:10px;background:var(--card,#fff);color:inherit;cursor:pointer;font-family:inherit;font-size:13px}',
+        '#wc-ag .wc-ag-pensando span{animation:wcag 1.2s infinite}#wc-ag .wc-ag-pensando span:nth-child(2){animation-delay:.2s}#wc-ag .wc-ag-pensando span:nth-child(3){animation-delay:.4s}',
+        '@keyframes wcag{0%,80%,100%{opacity:.2}40%{opacity:1}}',
+        '#wc-ag .wc-ag-f{display:flex;gap:8px;align-items:flex-end;padding:10px;border-top:1px solid var(--divider,#e5e0d8)}',
+        '#wc-ag textarea{flex:1;resize:none;max-height:120px;padding:8px 10px;border:1px solid var(--divider,#d8d3ca);border-radius:10px;background:var(--card,#fff);color:inherit;font-family:inherit;font-size:14px}',
+        '#wc-ag .wc-ag-send{border:0;border-radius:10px;background:#1a1a1a;color:#fff;padding:9px 14px;cursor:pointer;font-family:inherit;font-weight:600}',
+        '#wc-ag .wc-ag-send:disabled{opacity:.45;cursor:default}',
+        '@media (max-width:760px){#wc-ag{inset:0;width:auto;max-width:none;height:auto;border-radius:0;border:0;padding-bottom:env(safe-area-inset-bottom)}#wc-ag textarea{font-size:16px}}'
+      ].join('\n');
+      (document.head || document.documentElement).appendChild(st);
+    }
+    function crear() {
+      estilos();
+      panel = document.createElement('div');
+      panel.id = 'wc-ag';
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-label', 'Asistente de datos');
+      panel.innerHTML = '<div class="wc-ag-h"><span>Asistente de datos</span>'
+        + '<button type="button" data-a="nuevo" title="Nueva conversación" aria-label="Nueva conversación">↺</button>'
+        + '<button type="button" data-a="cerrar" title="Cerrar" aria-label="Cerrar">✕</button></div>'
+        + '<div class="wc-ag-m"></div>'
+        + '<form class="wc-ag-f"><textarea rows="1" placeholder="Pregunta sobre OPs, proyectos, fechas, estados…"></textarea><button type="submit" class="wc-ag-send">Enviar</button></form>';
+      document.body.appendChild(panel);
+      const ta = panel.querySelector('textarea');
+      panel.addEventListener('click', function (e) {
+        const q = e.target.closest && e.target.closest('[data-q]');
+        if (q) { enviar(q.getAttribute('data-q')); return; }
+        const a = e.target.closest && e.target.closest('[data-a]');
+        if (!a) return;
+        if (a.getAttribute('data-a') === 'cerrar') cerrar();
+        else if (!ocupado) { msgs = []; guardar(); pintar(); }
+      });
+      panel.querySelector('form').addEventListener('submit', function (e) {
+        e.preventDefault();
+        const v = ta.value;
+        ta.value = ''; ta.style.height = 'auto';
+        enviar(v);
+      });
+      ta.addEventListener('input', function () { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 120) + 'px'; });
+      ta.addEventListener('keydown', function (e) {
+        const tactil = window.matchMedia && window.matchMedia('(pointer:coarse)').matches;
+        if (e.key === 'Enter' && !e.shiftKey && !tactil) { e.preventDefault(); panel.querySelector('form').requestSubmit(); }
+      });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && panel && panel.style.display === 'flex') cerrar(); });
+    }
+    function abrir() {
+      if (!panel) crear();
+      panel.style.display = 'flex';
+      pintar();
+      setTimeout(function () { const t = panel.querySelector('textarea'); if (t) t.focus(); }, 60);
+    }
+    function cerrar() { if (panel) panel.style.display = 'none'; }
+
+    function poner() {
+      const nav = document.querySelector('.app-nav');
+      if (!nav || nav.querySelector('.nav-agente')) return;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'nav-drive nav-extra nav-agente';
+      b.title = 'Asistente de datos';
+      b.setAttribute('aria-label', b.title);
+      b.innerHTML = ICONO;
+      b.addEventListener('click', function () { if (panel && panel.style.display === 'flex') cerrar(); else abrir(); });
+      const der = nav.querySelector('.nav-right');
+      if (der) b.classList.add('btn-icon');
+      const ref = nav.querySelector('.nav-gmail') || nav.querySelector('.nav-drive:not(.nav-extra)');
+      if (ref) ref.after(b);
+      else if (der) der.insertBefore(b, der.firstChild);
+      else (nav.querySelector('.nav-links') || nav).appendChild(b);
+    }
+
+    // El botón solo aparece si quien tiene la sesión es administrador
+    let intentos = 0;
+    async function revisar() {
+      intentos++;
+      try {
+        const sb = getSb();
+        if (sb) {
+          const s = await sb.auth.getSession();
+          const uid = s && s.data && s.data.session && s.data.session.user && s.data.session.user.id;
+          if (uid) {
+            const r = await sb.from('usuarios').select('es_admin').eq('auth_id', uid).maybeSingle();
+            if (r && r.data) { if (r.data.es_admin) poner(); return; }
+          }
+        }
+      } catch (e) { /* se reintenta */ }
+      if (intentos < 25) setTimeout(revisar, 1200);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', revisar);
+    else revisar();
+  } catch (e) { /* es un extra: nunca debe romper la bitácora */ }
+})();
