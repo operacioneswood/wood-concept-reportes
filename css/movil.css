@@ -51,6 +51,14 @@
   html body .pv-titulo { font-size: 24px; }
   html body .pv-usuario { justify-content: space-between; }
 
+  /* Barra de arriba de cada app: todo cabe, nada se corta (las pestañas pasan a una cuadrícula) */
+  html body .app-nav.app-nav { position: relative; top: auto; left: auto; right: auto; height: auto; min-height: var(--nav-h); flex-wrap: wrap; row-gap: 4px; padding-top: 6px; padding-bottom: 8px; }
+  html body .app-body.app-body { padding-top: 0; }
+  html body .nav-brand.nav-brand { margin-right: 8px; }
+  html body .nav-links.nav-links { flex: 1 1 100%; order: 5; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; }
+  html body .nav-right.nav-right { margin-left: auto; padding-left: 8px; }
+  html body .nav-btn.nav-btn { padding: 8px 6px; font-size: 12.5px; line-height: 1.15; text-align: center; white-space: normal; }
+
   /* Barra de herramientas */
   html body .pv-barra { gap: 6px; }
   html body .pv-buscar { flex: 1 1 100%; min-height: 42px; font-size: 16px; }
