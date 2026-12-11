@@ -195,3 +195,19 @@ html body .nav-links > .nav-drive:hover { background: var(--divider); }
 @media (max-width: 760px) {
   html body .nav-links > .nav-drive { width: auto; height: auto; padding: 8px 6px; }
 }
+
+/* ── Menú desplegable del botón de Drive (lo arma js/ficha.js) ── */
+html body button.nav-drive { font-family: inherit; }
+html body .nav-links > button.nav-drive { background: none; border: 0; padding: 0; margin: 0; }
+html body .nav-drive .nav-drive-caret { font-size: 9px; margin-left: 3px; color: var(--muted, #6b645c); line-height: 1; }
+@media (max-width: 760px) {
+  html body .nav-links > button.nav-drive.nav-drive { padding: 8px 6px; width: auto; height: auto; }
+}
+.nav-drive-menu { position: fixed; z-index: 10050; display: none; min-width: 200px; max-width: calc(100vw - 16px); background: #fff; border: 1px solid var(--border, #e6dfd5); border-radius: 10px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18); padding: 6px; }
+.nav-drive-menu.open { display: block; }
+.nav-drive-menu a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 7px; color: var(--text, #2b2622); text-decoration: none; font: 500 14px Inter, "DM Sans", sans-serif; white-space: nowrap; }
+.nav-drive-menu a:hover, .nav-drive-menu a:focus-visible { background: var(--divider, #f0ebe3); outline: none; }
+.nav-drive-menu a svg { width: 20px; height: 18px; flex: none; }
+.nav-drive-menu .nd-ico { width: 20px; text-align: center; flex: none; font-size: 16px; line-height: 1; }
+.nav-drive-menu .nd-sep { height: 1px; margin: 4px 6px; background: var(--divider, #eee); }
+@media (pointer: coarse) { .nav-drive-menu a { padding: 13px 14px; font-size: 15px; } }
