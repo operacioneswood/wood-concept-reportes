@@ -52,7 +52,9 @@
       const p = await sb.from('items').select('id,nombre').eq('id', it.data.padre_id).maybeSingle();
       padre = p.data || null;
     }
+    const ct = await leerContactos(it.data);
     return {
+      contactos: ct.lista, contactosProyecto: ct.proyecto, contactosError: ct.error,
       it: it.data, asignados: asg.data.map(x => x.usuario_id), com: com.data, act: act.data, adj: adj.data,
       seguidores: seg.data.map(x => x.usuario_id), sub: sub.data, campos: camp.data, estados: est.data, padre,
       oficial: cfg.data ? cfg.data.valor === true : false,
@@ -102,7 +104,7 @@
       fondo.addEventListener('input', entrada);
       F = { fondo, panel: fondo.firstChild, id, d: null, filtro: 'todo', borrador: '', menciones: new Map() };
     } else {
-      F.id = id; F.borrador = ''; F.menciones = new Map();
+      F.id = id; F.borrador = ''; F.menciones = new Map(); F.cForm = null;
     }
     F.panel.innerHTML = '<div class="fi-cargando">Abriendo…</div>';
     try {
@@ -173,6 +175,7 @@
         ${modoPrueba() ? '<div class="fi-lectura fi-prueba">Modo prueba: ClickUp sigue siendo el sistema oficial, así que lo que cambies aquí no llega a ClickUp y la próxima sincronización puede pisarlo.</div>' : ''}
         ${ed ? `<input class="fi-titulo-in" data-fi-campo="nombre" value="${esc(it.nombre)}">` : `<h2 class="fi-titulo">${esc(it.nombre)}</h2>`}
         ${props(d, it, esOp, ed)}
+        ${contactosHTML(d, it, esOp)}
         <div class="fi-sec">
           <div class="fi-sec-t">Descripción</div>
           ${ed ? `<textarea class="fi-desc" data-fi-campo="descripcion" rows="3" placeholder="Añade una descripción…">${esc(it.descripcion || '')}</textarea>`
@@ -555,6 +558,7 @@
     const b = e.target.closest('[data-fi]');
     if (!b) return;
     const a = b.dataset.fi;
+    if (a.indexOf('c-') === 0) { contactosClic(b, a); return; }
     if (a === 'abrir') { e.preventDefault(); abrir(b.dataset.id); }
     else if (a === 'cerrar') cerrar();
     else if (a === 'filtro') { F.filtro = b.dataset.k; pintar(); }
@@ -715,6 +719,172 @@
       if (b.dataset.item) abrir(b.dataset.item);
     });
   }
+
+  // ── Contactos de la obra (arquitecto, encargado de obra…) ──────────────
+  // Diseño los anota en el proyecto; Instalación y los demás los ven (y llaman con un toque).
+  // Tabla: portal.proyecto_contactos (sql/26). Si todavía no existe, esta parte simplemente no aparece.
+  const PAIS_TEL = '507';
+  const ROLES_CONTACTO = ['Encargado de obra', 'Arquitecto', 'Cliente', 'Propietario', 'Administración del edificio', 'Otro'];
+  const soloDigitos = s => String(s || '').replace(/\D+/g, '');
+  const telHref = s => { const t = String(s || '').trim(); const d = soloDigitos(t); return d ? 'tel:' + (t.charAt(0) === '+' ? '+' : '') + d : ''; };
+  const waHref = s => {
+    const t = String(s || '').trim(); let d = soloDigitos(t);
+    if (!d) return '';
+    if (t.charAt(0) !== '+') { if (d.indexOf('00') === 0) d = d.slice(2); else if (d.length <= 8) d = PAIS_TEL + d; }
+    return 'https://wa.me/' + d;
+  };
+  const puedeContactos = () => esAdm() || (PV_CONFIG.bitacora === 'diseno' && V.nivel === 'editar');
+
+  async function proyectoDe(it) {
+    if (it.tipo === 'proyecto') return it.id;
+    let cur = it;
+    for (let i = 0; i < 4 && cur.padre_id; i++) {
+      const p = await V.sb.from('items').select('id,tipo,padre_id').eq('id', cur.padre_id).maybeSingle();
+      if (!p.data) return null;
+      if (p.data.tipo === 'proyecto') return p.data.id;
+      cur = p.data;
+    }
+    return null;
+  }
+
+  async function leerContactos(it) {
+    try {
+      const pid = await proyectoDe(it);
+      if (!pid) return { proyecto: null, lista: [], error: null };
+      const r = await V.sb.from('proyecto_contactos').select('*').eq('proyecto_id', pid).order('orden').order('creado_en');
+      if (r.error) return { proyecto: pid, lista: [], error: r.error.message };
+      return { proyecto: pid, lista: r.data || [], error: null };
+    } catch (e) { return { proyecto: null, lista: [], error: String((e && e.message) || e) }; }
+  }
+
+  function tarjetaContacto(c, ed) {
+    const th = telHref(c.telefono), wh = waHref(c.telefono);
+    return '<div class="fi-ct">'
+      + '<div class="fi-ct-cab"><span class="fi-ct-rol">' + esc(c.rol) + '</span><b class="fi-ct-nom">' + esc(c.nombre) + '</b>'
+      + (ed ? '<button class="fi-ct-ed" data-fi="c-edit" data-id="' + esc(c.id) + '" title="Editar">✎</button><button class="fi-ct-ed" data-fi="c-borrar" data-id="' + esc(c.id) + '" title="Borrar">🗑</button>' : '')
+      + '</div><div class="fi-ct-acc">'
+      + (th ? '<a class="fi-ct-b" href="' + esc(th) + '">📞 ' + esc(c.telefono) + '</a>' : '')
+      + (wh ? '<a class="fi-ct-b wa" href="' + esc(wh) + '" target="_blank" rel="noopener">💬 WhatsApp</a>' : '')
+      + (c.correo ? '<a class="fi-ct-b" href="mailto:' + esc(c.correo) + '">✉ ' + esc(c.correo) + '</a>' : '')
+      + '</div>' + (c.nota ? '<div class="fi-ct-nota">' + esc(c.nota) + '</div>' : '') + '</div>';
+  }
+
+  function formContacto(f) {
+    const v = k => esc(f[k] || '');
+    const roles = ROLES_CONTACTO.concat(f.rol && ROLES_CONTACTO.indexOf(f.rol) < 0 ? [f.rol] : []);
+    return '<div class="fi-ct fi-ct-form">'
+      + '<div class="fi-ct-fila"><label>Rol<select class="fi-ct-in" name="rol">' + roles.map(r => '<option' + (r === f.rol ? ' selected' : '') + '>' + esc(r) + '</option>').join('') + '</select></label>'
+      + '<label>Nombre<input class="fi-ct-in" name="nombre" value="' + v('nombre') + '" placeholder="Nombre y apellido" autocomplete="off"></label></div>'
+      + '<div class="fi-ct-fila"><label>Teléfono<input class="fi-ct-in" name="telefono" type="tel" inputmode="tel" value="' + v('telefono') + '" placeholder="6000-0000 o +507 6000-0000" autocomplete="off"></label>'
+      + '<label>Correo<input class="fi-ct-in" name="correo" type="email" inputmode="email" value="' + v('correo') + '" placeholder="correo@ejemplo.com" autocomplete="off"></label></div>'
+      + '<label>Nota<input class="fi-ct-in" name="nota" value="' + v('nota') + '" placeholder="Ej.: llamar antes de ir · entra por el estacionamiento B" autocomplete="off"></label>'
+      + '<div class="fi-ct-pie"><button class="pv-btn-sec" data-fi="c-cancelar">Cancelar</button><button class="pv-btn fi-ct-guardar" data-fi="c-guardar">Guardar contacto</button></div></div>';
+  }
+
+  function contactosHTML(d, it, esOp) {
+    if (d.contactosError || !d.contactosProyecto) return '';
+    const ed = puedeContactos();
+    const lista = d.contactos || [];
+    return '<div class="fi-sec fi-contactos"><div class="fi-sec-t">Contactos de la obra' + (esOp ? ' <span class="fi-n">del proyecto</span>' : '')
+      + (ed && !F.cForm ? '<button class="ed-lapiz fi-ct-mas" data-fi="c-nuevo">＋ Agregar contacto</button>' : '') + '</div>'
+      + lista.map(c => (F.cForm && F.cForm.id === c.id) ? formContacto(F.cForm) : tarjetaContacto(c, ed)).join('')
+      + (F.cForm && !F.cForm.id ? formContacto(F.cForm) : '')
+      + (!lista.length && !F.cForm ? '<div class="fi-vacio">' + (ed ? 'Aún no hay contactos. Agrega al arquitecto o al encargado de la obra para que Instalación pueda llamarlos.' : 'Diseño todavía no ha anotado contactos de esta obra.') + '</div>' : '')
+      + '</div>';
+  }
+
+  async function contactosClic(b, a) {
+    if (!puedeContactos() || !F) return;
+    const d = F.d;
+    if (a === 'c-nuevo') {
+      F.cForm = { id: null, rol: 'Encargado de obra', nombre: '', telefono: '', correo: '', nota: '' };
+      pintar();
+      const i = F.panel.querySelector('.fi-ct-form [name=nombre]'); if (i) i.focus();
+      return;
+    }
+    if (a === 'c-edit') { const c = (d.contactos || []).find(x => x.id === b.dataset.id); if (c) { F.cForm = Object.assign({}, c); pintar(); } return; }
+    if (a === 'c-cancelar') { F.cForm = null; pintar(); return; }
+    if (a === 'c-borrar') {
+      if (confirm('¿Borrar este contacto?')) {
+        const ok = await escribir(() => V.sb.from('proyecto_contactos').delete().eq('id', b.dataset.id).select('id').then(r => (!r.error && (!r.data || !r.data.length)) ? { error: { message: 'No tienes permiso para borrar contactos.' } } : r), 'Contacto borrado');
+        if (ok) cargarContactosTodos().then(redibujarContactos).catch(() => {});
+      }
+      return;
+    }
+    if (a === 'c-guardar') {
+      const g = k => { const el = F.panel.querySelector('.fi-ct-form [name=' + k + ']'); return el ? el.value.trim() : ''; };
+      const fila = { rol: g('rol') || 'Otro', nombre: g('nombre'), telefono: g('telefono') || null, correo: g('correo') || null, nota: g('nota') || null };
+      if (!fila.nombre) { aviso('Escribe el nombre del contacto', true); return; }
+      if (fila.correo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fila.correo)) { aviso('El correo no parece válido', true); return; }
+      const id = F.cForm && F.cForm.id;
+      const ok = await escribir(() => {
+        const q = id ? V.sb.from('proyecto_contactos').update(fila).eq('id', id).select('id')
+                     : V.sb.from('proyecto_contactos').insert(Object.assign({ proyecto_id: d.contactosProyecto, orden: (d.contactos || []).length }, fila)).select('id');
+        return q.then(r => (!r.error && (!r.data || !r.data.length)) ? { error: { message: 'No tienes permiso para guardar contactos.' } } : r);
+      }, 'Contacto guardado');
+      if (ok) { F.cForm = null; pintar(); cargarContactosTodos().then(redibujarContactos).catch(() => {}); }
+    }
+  }
+
+  // Columna "Contacto de obra" de la tabla (el proyecto de cada OP es su padre)
+  const contactosPorProyecto = new Map();
+  const proyectoIdDe = it => (it.tipo === 'proyecto' ? it.id : it.padre_id);
+  async function cargarContactosTodos() {
+    try {
+      const r = await V.sb.from('proyecto_contactos').select('id,proyecto_id,rol,nombre,telefono,correo,nota,orden').order('orden');
+      if (r.error) return false;
+      contactosPorProyecto.clear();
+      for (const c of r.data || []) {
+        if (!contactosPorProyecto.has(c.proyecto_id)) contactosPorProyecto.set(c.proyecto_id, []);
+        contactosPorProyecto.get(c.proyecto_id).push(c);
+      }
+      return true;
+    } catch (e) { return false; }
+  }
+  const redibujarContactos = ok => { if (ok && V.ui && !V.ui.ocultas.has('contactos') && V.visible) V.dibujar(); };
+  V.contactosDe = pid => contactosPorProyecto.get(pid) || [];
+
+  // La columna solo existe cuando la tabla de contactos existe. Queda oculta por defecto (menú Columnas) salvo en Instalación.
+  let columnaContactos = false;
+  function activarColumnaContactos() {
+    if (columnaContactos) return;
+    columnaContactos = true;
+    PV_COLUMNAS.push({ k: 'contactos', t: 'Contacto de obra', tipo: 'contactos' });
+    try {
+      const llave = 'pv-ct-visto' + PV_CONFIG.sufijo;
+      if (!localStorage.getItem(llave)) {
+        localStorage.setItem(llave, '1');
+        if (PV_CONFIG.bitacora !== 'instalacion') { V.ui.ocultas.add('contactos'); V._guardarUI(); }
+      }
+    } catch (e) { /* sin almacenamiento */ }
+  }
+  const valorOriginal = V._valor;
+  V._valor = function (it, c) {
+    if (c && c.k === 'contactos') {
+      const l = contactosPorProyecto.get(proyectoIdDe(it)) || [];
+      return l.length ? l.map(x => x.nombre + ' ' + (x.telefono || '')).join(' · ') : null;
+    }
+    return valorOriginal.apply(this, arguments);
+  };
+  const celdaOriginal = V._celda;
+  V._celda = function (it, c) {
+    if (c && c.k === 'contactos') {
+      const l = contactosPorProyecto.get(proyectoIdDe(it)) || [];
+      if (!l.length) return '';
+      const pri = l.slice().sort((a, b) => (a.rol === 'Encargado de obra' ? 0 : 1) - (b.rol === 'Encargado de obra' ? 0 : 1))[0];
+      const th = telHref(pri.telefono);
+      const txt = esc(pri.nombre) + (pri.telefono ? ' · ' + esc(pri.telefono) : '');
+      return '<span class="pv-ct">' + (th ? '<a href="' + esc(th) + '" title="Llamar a ' + esc(pri.nombre) + (pri.rol ? ' (' + esc(pri.rol) + ')' : '') + '">📞 ' + txt + '</a>' : '<span>' + txt + '</span>')
+        + (l.length > 1 ? '<span class="pv-nops" title="' + esc(l.map(x => x.rol + ': ' + x.nombre + (x.telefono ? ' · ' + x.telefono : '')).join(' | ')) + '">+' + (l.length - 1) + '</span>' : '') + '</span>';
+    }
+    return celdaOriginal.apply(this, arguments);
+  };
+  const cargarOriginal0 = V.cargar;
+  V.cargar = async function () {
+    const r = await cargarOriginal0.apply(this, arguments);
+    try { const ok = await cargarContactosTodos(); if (ok) activarColumnaContactos(); redibujarContactos(ok); } catch (e) { /* sin contactos esta vez */ }
+    return r;
+  };
 
   // La campana se dibuja con la tabla y se actualiza sola
   const dibujarOriginal = V.dibujar;
