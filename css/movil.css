@@ -186,3 +186,12 @@ html body .nav-ext:hover { background: var(--divider); color: var(--text); }
   html body .tablero-item .tablero-llegada { flex-direction: row; align-items: baseline; gap: 6px; }
   html body .tablero-item .tablero-move-btn { padding: 4px 11px; font-size: 12px; line-height: 16px; }
 }
+
+/* ── Botón de Google Drive en la barra (lo pone js/ficha.js) ── */
+html body .nav-drive { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; cursor: pointer; }
+html body .nav-drive svg { display: block; width: 1.25em; height: 1.1em; min-width: 18px; min-height: 16px; }
+html body .nav-links > .nav-drive { width: 34px; height: 30px; border-radius: 6px; font-size: 16px; }
+html body .nav-links > .nav-drive:hover { background: var(--divider); }
+@media (max-width: 760px) {
+  html body .nav-links > .nav-drive { width: auto; height: auto; padding: 8px 6px; }
+}
