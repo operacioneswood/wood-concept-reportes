@@ -79,12 +79,16 @@
   html body .pv-tabla th, html body .pv-tabla td { height: 46px; padding: 0 12px; }
   html body .pv-tabla thead th { height: 36px; }
   html body .pv-tabla .pv-fila-grupo td { height: 50px; }
-  html body .pv-col-nombre { min-width: 200px; max-width: 78vw; }
+  html body .pv-col-nombre { width: 56vw; min-width: 170px; max-width: 56vw; }
+  html body .pv-nops { display: none; }
+  html body .pv-caret-btn { padding: 6px 4px; }
+  html body .pv-tabla th, html body .pv-tabla td { padding: 0 8px; }
+  html body .pv-tabla td { font-size: 13px; }
   html body .pv-nombre-celda { gap: 5px; }
   html body .pv-avance, html body .pv-avance-n, html body .pv-icono { display: none; }
   html body .pv-acc { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); margin: 0; background: #fff; padding: 3px; border-radius: 8px; box-shadow: 0 1px 6px rgba(0, 0, 0, .18); z-index: 1; }
   html body .pv-acc button { width: 34px; height: 34px; }
-  html body .pv-nombre { font-size: 14px; }
+  html body .pv-nombre { font-size: 13px; line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
   html body .pv-sangria { width: 18px; }
   html body .pv-grupo-btn { min-height: 40px; }
   html body .pv-ct { flex-wrap: wrap; }
