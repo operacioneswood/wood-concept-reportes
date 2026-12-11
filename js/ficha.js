@@ -1061,3 +1061,83 @@
     else poner();
   } catch (e) { /* el menú es un extra: nunca debe romper la bitácora */ }
 })();
+
+// ── Gmail y modo oscuro / claro (botones de la barra, junto al de Drive) ──
+(function () {
+  try {
+    const URL_GMAIL = 'https://mail.google.com/mail/';
+    const ANDROID = /Android/i.test(navigator.userAgent);
+    const INTENT_GMAIL = 'intent://mail.google.com/mail/#Intent;scheme=https;package=com.google.android.gm;S.browser_fallback_url='
+      + encodeURIComponent(URL_GMAIL) + ';end';
+    const LLAVE = 'wc_tema';
+    const GMAIL_SVG = '<svg viewBox="0 0 49 37" width="21" height="16" aria-hidden="true">'
+      + '<path fill="#4285f4" d="M3.5 37H12V17.6L0 9v24.5C0 35.4 1.6 37 3.5 37z"/>'
+      + '<path fill="#34a853" d="M37 37h8.5c1.9 0 3.5-1.6 3.5-3.5V9L37 17.6z"/>'
+      + '<path fill="#fbbc04" d="M37 3.5v14.1L49 9V5.3c0-3.3-3.8-5.2-6.5-3.2z"/>'
+      + '<path fill="#ea4335" d="M12 17.6V3.5l12.5 9.7L37 3.5v14.1l-12.5 9.7z"/>'
+      + '<path fill="#c5221f" d="M0 5.3V9l12 8.6V3.5L6.5 2.1C3.8.1 0 2 0 5.3z"/>'
+      + '</svg>';
+
+    function tema() { try { return localStorage.getItem(LLAVE) === 'oscuro' ? 'oscuro' : 'claro'; } catch (e) { return 'claro'; } }
+    function aplicar(t) {
+      if (t === 'oscuro') document.documentElement.setAttribute('data-tema', 'oscuro');
+      else document.documentElement.removeAttribute('data-tema');
+    }
+
+    // Modo oscuro: se invierte la página (y se vuelven a invertir fotos e íconos de colores). Al imprimir no se aplica.
+    if (!document.getElementById('wc-oscuro')) {
+      const st = document.createElement('style');
+      st.id = 'wc-oscuro';
+      st.textContent = 'html[data-tema="oscuro"]{filter:invert(.91) hue-rotate(180deg);background:#fff}'
+        + 'html[data-tema="oscuro"] :is(img,video,canvas,picture,.nav-drive svg,.nav-drive-menu svg,.nav-gmail svg){filter:invert(1) hue-rotate(180deg)}'
+        + '@media print{html[data-tema="oscuro"]{filter:none;background:none}'
+        + 'html[data-tema="oscuro"] :is(img,video,canvas,picture,.nav-drive svg,.nav-drive-menu svg,.nav-gmail svg){filter:none}}';
+      (document.head || document.documentElement).appendChild(st);
+    }
+    aplicar(tema());   // lo antes posible, para que no parpadee
+
+    function poner() {
+      const nav = document.querySelector('.app-nav');
+      if (!nav || nav.querySelector('.nav-gmail')) return;
+
+      const g = document.createElement('button');
+      g.type = 'button';
+      g.className = 'nav-drive nav-extra nav-gmail';
+      g.title = 'Abrir Gmail';
+      g.setAttribute('aria-label', g.title);
+      g.innerHTML = GMAIL_SVG;
+      g.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (ANDROID) location.href = INTENT_GMAIL;   // abre la app de Gmail si está instalada
+        else window.open(URL_GMAIL, '_blank', 'noopener');
+      });
+
+      const m = document.createElement('button');
+      m.type = 'button';
+      m.className = 'nav-drive nav-extra nav-tema';
+      function pintar() {
+        const osc = tema() === 'oscuro';
+        m.textContent = osc ? '☀️' : '🌙';
+        m.title = osc ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro';
+        m.setAttribute('aria-label', m.title);
+      }
+      pintar();
+      m.addEventListener('click', function () {
+        const nuevo = tema() === 'oscuro' ? 'claro' : 'oscuro';
+        try { localStorage.setItem(LLAVE, nuevo); } catch (e) { /* sin almacenamiento */ }
+        aplicar(nuevo);
+        pintar();
+      });
+      window.addEventListener('storage', function (e) { if (e.key === LLAVE) { aplicar(tema()); pintar(); } });
+
+      const drive = nav.querySelector('.nav-drive:not(.nav-extra)');
+      const der = nav.querySelector('.nav-right');
+      if (der) { g.classList.add('btn-icon'); m.classList.add('btn-icon'); }
+      if (drive) { drive.after(g); g.after(m); }
+      else if (der) { der.insertBefore(g, der.firstChild); g.after(m); }
+      else { const ln = nav.querySelector('.nav-links') || nav; ln.appendChild(g); ln.appendChild(m); }
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', poner);
+    else poner();
+  } catch (e) { /* son extras: nunca deben romper la bitácora */ }
+})();
