@@ -169,3 +169,20 @@ html body .nav-ext:hover { background: var(--divider); color: var(--text); }
 @media (max-width: 760px) {
   html body .nav-ext.nav-ext { display: block; padding: 8px 6px; font-size: 12.5px; line-height: 1.15; text-align: center; white-space: normal; }
 }
+
+/* ── Planta · Tablero de prioridades en celular: una sola columna ── */
+@media (max-width: 760px) {
+  html body .tablero-wrap.tablero-wrap { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  html body .tablero-col.tablero-col { min-height: 0; }
+  html body .tablero-col-hdr.tablero-col-hdr { flex-wrap: wrap; gap: 8px; }
+  html body .tablero-col-hdr .tablero-col-title { flex: 1 1 70%; font-size: 15px; }
+  html body .tablero-col-hdr .tablero-print-btn.tablero-print-btn { margin: 0 !important; padding: 7px 12px; font-size: 13px; }
+  html body .tablero-col-hdr .tablero-badge { order: 1; margin-left: 0; }
+  html body .tablero-col-hdr .tablero-print-btn.tablero-print-btn { order: 2; }
+  html body .tablero-list.tablero-list { flex: 0 0 auto; overflow: visible; }
+  html body .tablero-item.tablero-item { flex-wrap: wrap; row-gap: 8px; }
+  html body .tablero-item .tablero-item-info { flex: 1 1 130px; }
+  html body .tablero-item .tablero-side { flex: 1 1 100%; margin-left: 0; justify-content: space-between; padding-top: 6px; border-top: 1px solid var(--divider); }
+  html body .tablero-item .tablero-llegada { flex-direction: row; align-items: baseline; gap: 6px; }
+  html body .tablero-item .tablero-move-btn { padding: 4px 11px; font-size: 12px; line-height: 16px; }
+}
