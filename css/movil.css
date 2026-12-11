@@ -211,3 +211,37 @@ html body .nav-drive .nav-drive-caret { font-size: 9px; margin-left: 3px; color:
 .nav-drive-menu .nd-ico { width: 20px; text-align: center; flex: none; font-size: 16px; line-height: 1; }
 .nav-drive-menu .nd-sep { height: 1px; margin: 4px 6px; background: var(--divider, #eee); }
 @media (pointer: coarse) { .nav-drive-menu a { padding: 13px 14px; font-size: 15px; } }
+
+/* ── Planta en celular: nada se corta (Panel, Asignación y tablas del Cronograma) ── */
+@media (max-width: 760px) {
+  html body .nav-right.nav-right { flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; max-width: 100%; margin-left: auto; padding-left: 0; }
+  html body .nav-right > .btn-icon { width: 38px; height: 38px; padding: 0; flex: none; }
+  html body .nav-right > .sync-status { display: none; }
+
+  /* Panel: la persona arriba y sus tareas debajo, a todo el ancho */
+  html body .panel-row { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
+  html body .panel-tasks-col { min-width: 0; }
+  html body .panel-task-row { flex-wrap: wrap; min-width: 0; }
+  html body .panel-proj-lbl, html body .panel-task-name { min-width: 0; max-width: none; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  html body .panel-task-name { flex: 1 1 100%; }
+  html body .panel-task-actions { flex-wrap: wrap; flex-shrink: 1; margin-left: 0; width: 100%; }
+
+  /* Asignación: los botones bajan a otra línea en vez de salirse */
+  html body .asign-card-hdr { flex-wrap: wrap; }
+  html body .asign-card-right { flex-wrap: wrap; flex-shrink: 1; min-width: 0; max-width: 100%; }
+  html body .asign-card-add .asign-select { flex: 1 1 42%; min-width: 130px; font-size: 16px; }
+  html body .asign-card-add .asign-date { flex: 1 1 100%; font-size: 16px; }
+
+  /* Cronograma: cada fila de la tabla pasa a ser una tarjeta */
+  html body .cron-block { overflow: hidden; }
+  html body .cron-tbl, html body .cron-tbl tbody { display: block; width: 100%; min-width: 0; }
+  html body .cron-tbl thead { display: none; }
+  html body .cron-tbl tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; padding: 12px 14px; border-bottom: 1px solid var(--divider); }
+  html body .cron-tbl td { display: block; min-width: 0; padding: 0; border: 0; white-space: normal; text-align: left; }
+  html body .cron-tbl td::before { content: attr(data-label); display: block; margin-bottom: 2px; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+  html body .cron-tbl td:first-child::before, html body .cron-tbl td.cron-name::before, html body .cron-tbl td:not([data-label])::before { display: none; }
+  html body .cron-tbl td:first-child { font-weight: 700; }
+  html body .cron-tbl td.cron-name, html body .cron-tbl td:has(input[type="text"]), html body .cron-tbl td:has(textarea) { grid-column: 1 / -1; }
+  html body .cron-tbl td:has(.cron-date-inp) + td.cron-fecha-lbl { display: none; }
+  html body .cron-tbl input[type="text"], html body .cron-tbl input[type="date"] { width: 100%; box-sizing: border-box; font-size: 16px; min-height: 38px; }
+}
