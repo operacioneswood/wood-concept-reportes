@@ -958,44 +958,106 @@
   V.refrescarFicha = () => { if (F) recargar().catch(() => {}); };     // lo usa el cajón de ajustes al cerrar
 })();
 
-// ── Botón de Google Drive en la barra de todas las bitácoras ─────────────────
+// ── Menú de Drive en la barra de todas las bitácoras ────────────────────────
+// El ícono abre un menú: "Google Drive" arriba y debajo los accesos propios de cada bitácora.
 (function () {
   try {
+    const URL_DRIVE = 'https://drive.google.com/drive/home';
+    const URL_MUESTRAS = 'https://docs.google.com/forms/d/1ImkpkqrflV_QVacyQX9tiiLUz9I7MF6vtH0vfwncqH4/viewform';
+    const URL_CORTES = 'https://docs.google.com/spreadsheets/d/1ydKeW42hPChBZM4iKB2rrll3W9B5ec8VXuSaAKMl1p8/edit';
+    const URL_REPROCESOS = 'https://docs.google.com/forms/d/1OpUe0_PDWZS9CU2zfoy-TV4_4h_UsfCEnYBykO57SrI/viewform';
+    const ANDROID = /Android/i.test(navigator.userAgent);
+    const INTENT_DRIVE = 'intent://drive.google.com/drive/home#Intent;scheme=https;package=com.google.android.apps.docs;S.browser_fallback_url='
+      + encodeURIComponent(URL_DRIVE) + ';end';
+    const SVG = (w, h) => '<svg viewBox="0 0 87.3 78" width="' + w + '" height="' + h + '" aria-hidden="true">'
+      + '<path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/>'
+      + '<path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0-1.2 4.5h27.5z" fill="#00ac47"/>'
+      + '<path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335"/>'
+      + '<path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/>'
+      + '<path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/>'
+      + '<path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/>'
+      + '</svg>';
+
+    // Accesos propios de cada bitácora (se reconoce por el nombre que sale en la barra)
+    function extras(nav) {
+      const app = (((nav.querySelector('.brand-sub') || {}).textContent) || '').toLowerCase();
+      if (app.indexOf('dise') >= 0) return [
+        { ico: '🎨', t: 'Muestras', u: URL_MUESTRAS },
+        { ico: '📐', t: 'Despiece', u: URL_CORTES }
+      ];
+      if (app.indexOf('planta') >= 0 || app.indexOf('instal') >= 0) return [
+        { ico: '📝', t: 'Reprocesos', u: URL_REPROCESOS }
+      ];
+      return [];
+    }
+
+    function abrirDrive(e) {
+      if (ANDROID) { e.preventDefault(); location.href = INTENT_DRIVE; }   // abre la app de Drive si está instalada
+    }
+
     function poner() {
       const nav = document.querySelector('.app-nav');
       if (!nav || nav.querySelector('.nav-drive')) return;
-      const a = document.createElement('a');
-      a.className = 'nav-drive';
-      a.href = 'https://drive.google.com/drive/home';
-      a.target = '_blank';
-      a.rel = 'noopener';
-      a.title = 'Abrir Google Drive';
-      a.setAttribute('aria-label', 'Abrir Google Drive');
-      // En Android, abre la app de Drive si está instalada (si no, abre la web como antes)
-      if (/Android/i.test(navigator.userAgent)) {
-        a.addEventListener('click', function (e) {
-          e.preventDefault();
-          location.href = 'intent://drive.google.com/drive/home#Intent;scheme=https;package=com.google.android.apps.docs;S.browser_fallback_url='
-            + encodeURIComponent('https://drive.google.com/drive/home') + ';end';
+      const lista = extras(nav);
+
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'nav-drive';
+      b.title = lista.length ? 'Drive y accesos rápidos' : 'Abrir Google Drive';
+      b.setAttribute('aria-label', b.title);
+      b.innerHTML = SVG(20, 18) + (lista.length ? '<span class="nav-drive-caret" aria-hidden="true">▾</span>' : '');
+
+      let menu = null;
+      if (lista.length) {
+        menu = document.createElement('div');
+        menu.className = 'nav-drive-menu';
+        menu.setAttribute('role', 'menu');
+        menu.innerHTML = '<a role="menuitem" href="' + URL_DRIVE + '" target="_blank" rel="noopener" data-drive="1">' + SVG(20, 18) + '<span>Google Drive</span></a>'
+          + '<div class="nd-sep"></div>'
+          + lista.map(x => '<a role="menuitem" href="' + x.u + '" target="_blank" rel="noopener"><span class="nd-ico">' + x.ico + '</span><span>' + x.t + '</span></a>').join('');
+        document.body.appendChild(menu);
+      }
+
+      function cerrar() { if (menu) { menu.classList.remove('open'); b.setAttribute('aria-expanded', 'false'); } }
+      function abrir() {
+        const r = b.getBoundingClientRect();
+        menu.classList.add('open');
+        const w = menu.offsetWidth;
+        menu.style.top = Math.round(r.bottom + 6) + 'px';
+        menu.style.left = Math.max(8, Math.min(Math.round(r.left), window.innerWidth - w - 8)) + 'px';
+        b.setAttribute('aria-expanded', 'true');
+      }
+
+      if (menu) {
+        b.setAttribute('aria-haspopup', 'menu');
+        b.setAttribute('aria-expanded', 'false');
+        b.addEventListener('click', function (e) { e.stopPropagation(); menu.classList.contains('open') ? cerrar() : abrir(); });
+        menu.addEventListener('click', function (e) {
+          const a = e.target.closest && e.target.closest('a[data-drive]');
+          if (a) abrirDrive(e);
+          cerrar();
+        });
+        document.addEventListener('click', function (e) { if (!menu.contains(e.target)) cerrar(); });
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape') cerrar(); });
+        window.addEventListener('resize', cerrar);
+        window.addEventListener('scroll', cerrar, true);
+      } else {
+        // Sin accesos propios (Ventas): el ícono abre Drive directo
+        b.addEventListener('click', function (e) {
+          if (ANDROID) { e.preventDefault(); location.href = INTENT_DRIVE; }
+          else window.open(URL_DRIVE, '_blank', 'noopener');
         });
       }
-      a.innerHTML = '<svg viewBox="0 0 87.3 78" width="20" height="18" aria-hidden="true">'
-        + '<path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/>'
-        + '<path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0-1.2 4.5h27.5z" fill="#00ac47"/>'
-        + '<path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335"/>'
-        + '<path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/>'
-        + '<path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/>'
-        + '<path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/>'
-        + '</svg>';
+
       const der = nav.querySelector('.nav-right');
       if (der) {                       // Planta / Instalación: junto a los iconos de la derecha
-        a.classList.add('btn-icon');
-        der.insertBefore(a, der.querySelector('.btn-icon') || der.firstChild);
+        b.classList.add('btn-icon');
+        der.insertBefore(b, der.querySelector('.btn-icon') || der.firstChild);
       } else {                         // Diseño / Ventas: al final de las pestañas
-        (nav.querySelector('.nav-links') || nav).appendChild(a);
+        (nav.querySelector('.nav-links') || nav).appendChild(b);
       }
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', poner);
     else poner();
-  } catch (e) { /* el botón es un extra: nunca debe romper la bitácora */ }
+  } catch (e) { /* el menú es un extra: nunca debe romper la bitácora */ }
 })();
