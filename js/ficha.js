@@ -332,7 +332,8 @@
     const pr = k => { const p = PV_PRIORIDAD[k]; return p ? `<span class="pv-prioridad"><span class="pv-bandera" style="color:${p.c}">⚑</span>${esc(p.t)}</span>` : 'ninguna'; };
     switch (a.tipo) {
       case 'creado': return `${q} creó ${it.tipo === 'op' ? 'la OP' : 'el proyecto'}`;
-      case 'estado': return `${q} cambió el estado de ${pill(it.tipo, a.antes)} a ${pill(it.tipo, a.despues)}`;
+      case 'estado': if (a.antes == null) return `${q} · pasó a ${pill(it.tipo, a.despues)}`;
+        return `${q} cambió el estado de ${pill(it.tipo, a.antes)} a ${pill(it.tipo, a.despues)}`;
       case 'nombre': return `${q} cambió el nombre${a.despues ? ' a <i>' + esc(corto(a.despues, 60)) + '</i>' : ''}`;
       case 'descripcion': return `${q} actualizó la descripción`;
       case 'fecha_inicio': return `${q} cambió la fecha de inicio de ${esc(fmt(a.antes))} a ${esc(fmt(a.despues))}`;
@@ -654,10 +655,12 @@
     const a = e.target.closest && e.target.closest('a.pv-nombre');
     if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     if (!V.raiz || !V.raiz.contains(a)) return;
+    const fila = a.closest('tr[data-id]');      // también los ítems creados en el portal (sin enlace a ClickUp)
     const m = /\/t\/([^/?#]+)/.exec(a.getAttribute('href') || '');
-    if (!m) return;
+    const id = fila ? fila.dataset.id : m && decodeURIComponent(m[1]);
+    if (!id) return;
     e.preventDefault(); e.stopPropagation();
-    abrir(decodeURIComponent(m[1]));
+    abrir(id);
   }, true);
 
   // ── Campana ─────────────────────────────────────────────
