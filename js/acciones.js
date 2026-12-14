@@ -22,7 +22,7 @@
   let oficial = false, leido = false, avisadoPrueba = false;
   const esAdm = () => !!(V.yo && V.yo.es_admin);
   const puede = () => V.nivel === 'editar';   // la base decide qué le toca a cada quien; ya no hace falta ser administrador
-  const puedeBorrar = () => V.nivel === 'editar' && esAdm();
+  const puedeBorrar = () => V.nivel === 'editar' && (esAdm() || !!(V.yo && (V.yo.permisos || {}).borrar));
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   async function leerOficial() {
