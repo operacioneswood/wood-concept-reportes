@@ -409,9 +409,11 @@ const VistaProyectos = {
     const celdas = k => tabla.querySelectorAll('[data-col="' + CSS.escape(k) + '"]');
     let x = nom.offsetWidth, ultima = null;
     for (const th of fijas) {
-      if (x + th.offsetWidth > w.clientWidth - 60) break;   // siempre queda algo para deslizar
+      const els = celdas(th.dataset.col);
+      els.forEach(el => el.classList.add('pv-fija'));   // fija = más angosta: se mide ya así
+      if (x + th.offsetWidth > w.clientWidth - 60) { els.forEach(el => el.classList.remove('pv-fija')); break; }   // siempre queda algo para deslizar
       ultima = th.dataset.col;
-      celdas(ultima).forEach(el => { el.classList.add('pv-fija'); el.style.left = x + 'px'; });
+      els.forEach(el => { el.style.left = x + 'px'; });
       x += th.offsetWidth;
     }
     if (ultima) celdas(ultima).forEach(el => el.classList.add('pv-fija-ultima'));
