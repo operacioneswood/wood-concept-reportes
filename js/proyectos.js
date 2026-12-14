@@ -297,7 +297,7 @@ const VistaProyectos = {
     }
     if (!this.datos) return;
 
-    const cols = PV_COLUMNAS.filter(c => !this.ui.ocultas.has(c.k));
+    const cols = this._columnasVisibles();
     const grupos = this._agrupar();
     const total = grupos.reduce((s, g) => s + g.filas.length, 0);
     const scroll = this.raiz.querySelector('.pv-tabla-wrap');
@@ -328,7 +328,7 @@ const VistaProyectos = {
           <button class="pv-btn-sec" id="pv-cols-btn">Columnas ▾</button>
           <div class="pv-cols" id="pv-cols" hidden>
             <div class="pv-cols-acc"><button type="button" data-cols="ninguna">Quitar todas</button><button type="button" data-cols="todas">Marcar todas</button></div>
-            ${PV_COLUMNAS.map(c => `<label><input type="checkbox" data-col="${c.k}" ${this.ui.ocultas.has(c.k) ? '' : 'checked'}> ${this._esc(c.t)}</label>`).join('')}
+            ${PV_COLUMNAS.map(c => `<label><input type="checkbox" data-col="${c.k}" ${this.ui.ocultas.has(c.k) ? '' : 'checked'}> ${this._esc(c.t)}${this._pinHTML(c)}</label>`).join('')}
           </div>
         </div>
         <button class="pv-btn-sec" id="pv-recargar" title="Volver a leer ahora">↻</button>
@@ -339,7 +339,7 @@ const VistaProyectos = {
         <table class="pv-tabla">
           <thead><tr>
             <th class="pv-col-nombre">${this._th({ k: 'nombre', t: 'Nombre' })}</th>
-            ${cols.map(c => `<th class="pv-col-${c.tipo}">${this._th(c)}</th>`).join('')}
+            ${cols.map(c => `<th class="pv-col-${c.tipo}" data-col="${c.k}"><span class="pv-th-caja">${this._th(c)}${this._pinHTML(c)}</span></th>`).join('')}
           </tr></thead>
           ${grupos.map(g => this._grupoHTML(g, cols)).join('')}
         </table>
@@ -351,6 +351,75 @@ const VistaProyectos = {
       w.scrollLeft = pos.x; w.scrollTop = pos.y;
     }
     this._eventos();
+    this._pegarFijas();
+  },
+
+  // ── Columnas fijadas: se quedan junto al nombre al deslizar (preferencia de este equipo) ──
+
+  _fijas() {
+    if (!this._fijasMem) {
+      let v = [];
+      try { v = JSON.parse(localStorage.getItem('pv-fijas' + PV_CONFIG.sufijo) || '[]'); } catch (e) { v = []; }
+      this._fijasMem = Array.isArray(v) ? v : [];
+    }
+    return this._fijasMem;
+  },
+
+  _alternarFija(k) {
+    const f = this._fijas(), i = f.indexOf(k);
+    if (i >= 0) f.splice(i, 1);
+    else { f.push(k); this.ui.ocultas.delete(k); this._fijaNueva = k; }
+    try { localStorage.setItem('pv-fijas' + PV_CONFIG.sufijo, JSON.stringify(f)); } catch (e) { /* sin espacio */ }
+  },
+
+  // Las visibles, con las fijadas primero (en el orden en que se fijaron)
+  _columnasVisibles() {
+    const vis = PV_COLUMNAS.filter(c => !this.ui.ocultas.has(c.k));
+    const f = this._fijas();
+    return f.map(k => vis.find(c => c.k === k)).filter(Boolean).concat(vis.filter(c => !f.includes(c.k)));
+  },
+
+  _pinHTML(c) {
+    const on = this._fijas().includes(c.k);
+    const t = on ? 'Soltar columna' : 'Fijar columna (se queda junto al nombre)';
+    return '<button type="button" class="pv-pin' + (on ? ' on' : '') + '" data-fijar="' + this._esc(c.k) + '" title="' + t + '" aria-label="' + t + ': ' + this._esc(c.t) + '" aria-pressed="' + on + '">'
+      + '<svg viewBox="0 0 16 16" width="12" height="12" fill="' + (on ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2h5l-.7 4.2 2.2 2.3H4l2.2-2.3z"/><path d="M8 8.5V14"/></svg></button>';
+  },
+
+  _pegarFijas() {
+    if (this._fijasObs) { this._fijasObs.disconnect(); this._fijasObs = null; }
+    const w = this.raiz && this.raiz.querySelector('.pv-tabla-wrap');
+    if (!w) return;
+    this._colocarFijas(w);
+    if (!this._fijas().length || !window.ResizeObserver) return;
+    // los anchos cambian al cargar fuentes, girar el celular, etc.
+    this._fijasObs = new ResizeObserver(() => requestAnimationFrame(() => this._colocarFijas(w)));
+    [w, ...w.querySelectorAll('thead th')].forEach(el => this._fijasObs.observe(el));
+  },
+
+  _colocarFijas(w) {
+    const tabla = w.querySelector('.pv-tabla');
+    if (!tabla || !w.isConnected) return;
+    tabla.querySelectorAll('.pv-fija').forEach(el => { el.classList.remove('pv-fija', 'pv-fija-ultima'); el.style.left = ''; });
+    const ths = [...tabla.querySelectorAll('thead th[data-col]')];
+    const fijas = this._fijas().map(k => ths.find(th => th.dataset.col === k)).filter(Boolean);
+    tabla.classList.toggle('pv-con-fijas', !!fijas.length);
+    const nom = tabla.querySelector('thead th.pv-col-nombre');
+    if (!fijas.length || !nom || !nom.offsetWidth) return;
+    const celdas = k => tabla.querySelectorAll('[data-col="' + CSS.escape(k) + '"]');
+    let x = nom.offsetWidth, ultima = null;
+    for (const th of fijas) {
+      if (x + th.offsetWidth > w.clientWidth - 60) break;   // siempre queda algo para deslizar
+      ultima = th.dataset.col;
+      celdas(ultima).forEach(el => { el.classList.add('pv-fija'); el.style.left = x + 'px'; });
+      x += th.offsetWidth;
+    }
+    if (ultima) celdas(ultima).forEach(el => el.classList.add('pv-fija-ultima'));
+    if (this._fijaNueva) {
+      const th = fijas.find(t => t.dataset.col === this._fijaNueva);
+      this._fijaNueva = null;
+      if (th && !th.classList.contains('pv-fija') && this._toast) this._toast('No cabe fija en esta pantalla: suelta otra columna primero.', true);
+    }
   },
 
   _th(c) {
@@ -643,6 +712,8 @@ const VistaProyectos = {
     };
     colsMenu.addEventListener('click', e => {
       e.stopPropagation();
+      const p = e.target.closest('[data-fijar]');
+      if (p) { e.preventDefault(); this._alternarFija(p.dataset.fijar); redibujarCols(); return; }
       const b = e.target.closest('[data-cols]');
       if (!b) return;
       PV_COLUMNAS.forEach(c => { if (b.dataset.cols === 'ninguna') this.ui.ocultas.add(c.k); else this.ui.ocultas.delete(c.k); });
@@ -660,6 +731,8 @@ const VistaProyectos = {
     }
 
     r.querySelector('.pv-tabla').addEventListener('click', e => {
+      const p = e.target.closest('[data-fijar]');
+      if (p) { this._alternarFija(p.dataset.fijar); this._guardarUI(); this.dibujar(); return; }
       const g = e.target.closest('[data-grupo]');
       if (g) {
         const k = g.dataset.grupo;
