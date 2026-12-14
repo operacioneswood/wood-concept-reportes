@@ -17,11 +17,14 @@
   if (!V || typeof V.dibujar !== 'function') return;
 
   const PORTAL_URL = 'https://wood-concept-bitacoras.vercel.app';
-  const VERSION = '4';                                  // súbelo si cambias admin.js o admin.css para saltarse la caché
+  const VERSION = '5';                                  // súbelo si cambias admin.js o admin.css para saltarse la caché
 
   let host = null, raiz = null, cargando = null, esperaCambio;
 
   const esAdmin = () => !!(V.yo && V.yo.es_admin);
+  // Permisos por persona (portal.usuarios.permisos); el administrador los tiene todos
+  const tiene = k => esAdmin() || !!(V.yo && (V.yo.permisos || {})[k]);
+  const algo = () => ['estados', 'campos', 'ajustes', 'automatizaciones'].some(tiene);
 
   // ── Estilo de los lápices y botones (van en la página, no en el cajón) ──
   const st = document.createElement('style');
@@ -113,7 +116,7 @@
   }
 
   async function abrir(o) {
-    if (!esAdmin()) return;
+    if (!algo()) return;
     if (!host) armar();
     host.style.display = 'block';
     window.__edAbierto = true;
@@ -161,15 +164,15 @@
   }
 
   function decorar() {
-    if (!esAdmin() || !V.raiz) return;
+    if (!algo() || !V.raiz) return;
     // junto a cada estado (cabecera de grupo)
-    for (const g of V.raiz.querySelectorAll('.pv-fila-grupo .pv-grupo-btn')) {
+    for (const g of (tiene('estados') ? V.raiz.querySelectorAll('.pv-fila-grupo .pv-grupo-btn') : [])) {
       if (g.parentNode.querySelector('.ed-lapiz')) continue;
       g.after(lapiz('estados', 'Editar los estados (nombre, color, orden…)'));
     }
     // al final de los encabezados: ⊕ para crear un campo nuevo (como en ClickUp)
     const fila = V.raiz.querySelector('.pv-tabla thead tr');
-    if (fila && !fila.querySelector('.ed-mas')) {
+    if (tiene('campos') && fila && !fila.querySelector('.ed-mas')) {
       const th = document.createElement('th');
       th.className = 'ed-mas-th';
       th.innerHTML = '<button type="button" class="ed-mas" data-ed="campos-lista" title="Campos: mostrar, editar o crear">⊕</button>';
@@ -180,9 +183,9 @@
     if (barra && !barra.querySelector('.ed-barra')) {
       const c = document.createElement('span');
       c.className = 'ed-barra';
-      c.innerHTML = '<button class="pv-btn-sec" data-ed="personas" title="Personas y permisos">👥 Personas</button>'
-        + '<button class="pv-btn-sec" data-ed="auto" title="Crear, editar y borrar automatizaciones">⚡ Automatizaciones</button>'
-        + '<button class="pv-btn-sec" data-ed="mas" title="Colores, feriados, plazos y más">⚙ Ajustes</button>';
+      c.innerHTML = (esAdmin() ? '<button class="pv-btn-sec" data-ed="personas" title="Personas y permisos">👥 Personas</button>' : '')
+        + (tiene('automatizaciones') ? '<button class="pv-btn-sec" data-ed="auto" title="Crear, editar y borrar automatizaciones">⚡ Automatizaciones</button>' : '')
+        + (tiene('ajustes') ? '<button class="pv-btn-sec" data-ed="mas" title="Colores, feriados, plazos y más">⚙ Ajustes</button>' : '');
       const r = barra.querySelector('#pv-recargar');
       if (r) r.before(c); else barra.appendChild(c);
     }
@@ -190,8 +193,10 @@
 
   document.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('[data-ed], [data-fi="editar-estados"], [data-fi="editar-campos"]');
-    if (!b || !esAdmin()) return;
+    if (!b || !algo()) return;
     const t = b.dataset.ed || (b.dataset.fi === 'editar-estados' ? 'estados' : 'campos');
+    const necesita = t === 'estados' ? 'estados' : /^campo/.test(t) ? 'campos' : t === 'mas' ? 'ajustes' : t === 'auto' ? 'automatizaciones' : '';
+    if (necesita ? !tiene(necesita) : !esAdmin()) return;
     e.preventDefault(); e.stopPropagation();
     if (t === 'estados') {
       const panel = b.closest('.fi-panel');                       // desde la ficha: los estados del tipo que se está viendo
@@ -272,7 +277,7 @@
   // Clic en el nombre de una columna de campo personalizado: menú para ordenar, editar el campo u ocultar la columna
   document.addEventListener('click', e => {
     const th = e.target.closest && e.target.closest('th .pv-th[data-orden]');
-    if (!th || !esAdmin() || !V.ed || !V.raiz || !V.raiz.contains(th)) return;
+    if (!th || !tiene('campos') || !V.ed || !V.raiz || !V.raiz.contains(th)) return;
     const k = th.dataset.orden;
     if (!V.campos.has(k)) return;                                     // las columnas fijas siguen ordenando con un clic
     e.preventDefault(); e.stopPropagation();
