@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script src="https://wood-concept-bitacoras.vercel.app/pwa.js"></script>
-  <title>Wood Concept · Reporte de Diseño</title>
+  <title>Wood Concept · Diseño</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -14,6 +14,8 @@
   <link rel="stylesheet" href="css/vistas.css">
   <link rel="stylesheet" href="css/ficha.css">
   <link rel="stylesheet" href="css/celdas.css">
+  <!-- Reportes lee la bitácora solo: únicamente se muestra el aviso mientras carga o si falla -->
+  <style>#cu-sync-status.cu-sync-ok,#cu-sync-status.cu-sync-idle{display:none!important}</style>
 </head>
 <body>
 
@@ -23,34 +25,36 @@
       <span class="brand-monogram">WC</span>
       <span class="brand-name">Wood Concept</span>
       <span class="brand-sep">·</span>
-      <span class="brand-sub">Reporte de Diseño</span>
+      <span class="brand-sub">Diseño</span>
     </div>
     <div class="nav-links">
-      <button class="nav-btn active" data-screen="upload">Inicio</button>
-      <button class="nav-btn" data-screen="proyectos">Proyectos</button>
+      <button class="nav-btn active" data-screen="proyectos">Proyectos</button>
+      <button class="nav-btn" data-screen="upload">Reportes</button>
       <button class="nav-btn" data-screen="report" id="nav-btn-report" disabled>Reporte mensual</button>
       <button class="nav-btn" data-screen="dashboard">Dashboard histórico</button>
       <button class="nav-btn" data-screen="compare">Comparar meses</button>
       <button class="nav-btn" data-screen="team">Resumen del equipo</button>
       <button class="nav-btn" data-screen="schedule">Estado de proyectos</button>
     </div>
+    <button type="button" class="nov-btn" id="btn-actualizaciones" style="align-self:center" title="Qué se movió en diseño en un periodo">🔔 Actualizaciones</button>
     <div class="nav-saved" id="nav-saved"></div>
   </nav>
 
   <div class="app-body">
 
     <!-- ══════════════ SCREEN 1: UPLOAD ══════════════ -->
-    <div id="screen-upload" class="screen screen-active">
+    <div id="screen-upload" class="screen">
       <div class="upload-wrap">
 
         <div class="upload-header">
-          <h1>Wood Concept · Reporte de Diseño</h1>
-          <p>Genera el reporte del mes con los datos de la bitácora</p>
+          <h1>Reportes de Diseño</h1>
+          <p>Genera el reporte del mes o abre uno anterior</p>
         </div>
 
         <div id="error-banner" class="error-banner"></div>
+        <div id="cu-sync-status" class="cu-sync-status" style="max-width:520px;margin:0 auto 12px;display:none"></div>
 
-        <div class="drop-zones" style="display:block;max-width:520px;margin:0 auto">
+        <div class="drop-zones" style="display:none">
 
           <!-- Conexión con ClickUp -->
           <div id="dz-left">
@@ -68,7 +72,7 @@
                   <button class="btn-primary cu-sync-btn" id="cu-sync-btn">↻ Sincronizar</button>
                   <button class="btn-secondary" id="cu-force-btn" title="Volver a leer la bitácora">🔄 Forzar</button>
                 </div>
-                <div id="cu-sync-status" class="cu-sync-status"></div>
+                
               </div>
             </div>
 
@@ -282,5 +286,6 @@
   <script src="js/acciones.js"></script>
   <script src="js/edicion.js"></script>
   <script src="js/portal_reportes.js"></script>
+  <script src="js/actualizaciones.js"></script>
 </body>
 </html>
