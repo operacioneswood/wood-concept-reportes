@@ -494,7 +494,7 @@ const VistaProyectos = {
       const forzarAbierto = !pCoincide && opsVisibles.length > 0;
       const fila = {
         item: p,
-        ops: this._ordenar(opsVisibles),
+        ops: this._ordenarOps(opsVisibles),
         abierto: forzarAbierto || this.ui.abiertos.has(p.id),
       };
       if (!porGrupo.has(p.estado)) porGrupo.set(p.estado, []);
@@ -509,6 +509,18 @@ const VistaProyectos = {
     });
     grupos.sort((a, b) => (a.estado?.orden ?? 999) - (b.estado?.orden ?? 999));
     return grupos;
+  },
+
+  // Con los proyectos ordenados por nombre, las OPs van por NO. OP (01, 02, 03…)
+  _ordenarOps(ops) {
+    if (this.ui.orden.k !== 'nombre') return this._ordenar(ops);
+    const num = it => String(it.valores?.no_op ?? '').trim();
+    const texto = (x, y) => x.localeCompare(y, 'es', { numeric: true });
+    return ops.slice().sort((a, b) => {
+      const x = num(a), y = num(b);
+      if (!x !== !y) return x ? -1 : 1;   // sin número, al final
+      return texto(x, y) || texto(this._norm(a.nombre), this._norm(b.nombre));
+    });
   },
 
   _ordenar(items) {
