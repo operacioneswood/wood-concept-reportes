@@ -172,7 +172,6 @@
           <button class="fi-x" data-fi="cerrar" title="Cerrar (Esc)">✕</button>
         </div>
         ${!ed ? `<div class="fi-lectura">${'Tu usuario solo puede ver este ítem. Aquí puedes ver todo y usar el chat.'}</div>` : ''}
-        ${modoPrueba() ? '<div class="fi-lectura fi-prueba">Modo prueba: ClickUp sigue siendo el sistema oficial, así que lo que cambies aquí no llega a ClickUp y la próxima sincronización puede pisarlo.</div>' : ''}
         ${ed ? `<input class="fi-titulo-in" data-fi-campo="nombre" value="${esc(it.nombre)}">` : `<h2 class="fi-titulo">${esc(it.nombre)}</h2>`}
         ${props(d, it, esOp, ed)}
         ${contactosHTML(d, it, esOp)}
