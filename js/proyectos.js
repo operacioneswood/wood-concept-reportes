@@ -235,7 +235,7 @@ const VistaProyectos = {
         this.sb.rpc('vista_proyectos', { p_con_cerrados: !!this.ui.cerrados }),
         this.estados.op.size ? { data: null } : this.sb.from('estados').select('aplica, clave, nombre, color, orden, tipo'),
         this.campos.size     ? { data: null } : this.sb.from('campos').select('clave, nombre, tipo, opciones'),
-        this.sb.from('usuarios').select('id, nombre, iniciales, color'),
+        this.sb.from('usuarios').select('id, nombre, iniciales, color, activo'),
       ]);
       const err = rv.error || re.error || rc.error || ru.error;
       if (err) throw err;
