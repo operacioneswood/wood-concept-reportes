@@ -1192,6 +1192,7 @@
 
     let panel = null, ocupado = false, msgs = [];
     try { msgs = JSON.parse(sessionStorage.getItem(LLAVE) || '[]'); if (!Array.isArray(msgs)) msgs = []; } catch (e) { msgs = []; }
+    msgs.forEach(function (x) { if (x.estado === 'aplicando') x.estado = 'pendiente'; });   // se recargó a mitad: se puede volver a aplicar
     function guardar() { try { sessionStorage.setItem(LLAVE, JSON.stringify(msgs.slice(-24))); } catch (e) { /* sin almacenamiento */ } }
 
     function getSb() {
@@ -1212,7 +1213,121 @@
       if (lista) h += '</ul>';
       return h;
     }
-    function burbuja(m) {
+    // ── Cambios propuestos por el agente: se aplican aquí, con tu sesión, solo al pulsar "Aplicar" ──
+    const COLUMNAS_ITEM = ['estado', 'prioridad', 'fecha_limite', 'fecha_inicio', 'nombre', 'descripcion'];
+    const ESTADO_PROP = { cancelada: 'Cancelado: no se cambió nada.', aplicada: 'Aplicado.', deshecha: 'Deshecho.' };
+
+    function tarjeta(m, i) {
+      const p = m.propuesta, e = m.estado || 'pendiente', n = p.cambios.length;
+      let h = '<div class="wc-ag-p">' + (p.resumen ? '<p><b>' + esc(p.resumen) + '</b></p>' : '') + '<div class="wc-ag-lista">';
+      p.cambios.forEach(function (c) {
+        h += '<div class="wc-ag-c"><small>' + esc(c.item) + '</small><span>' + esc(c.etiqueta) + ': '
+          + (c.campo === 'comentario' ? esc(c.despuesTxt) : '<s>' + esc(c.antesTxt) + '</s> → <b>' + esc(c.despuesTxt) + '</b>') + '</span></div>';
+      });
+      h += '</div>';
+      if (m.resultado) h += '<p class="wc-ag-res">' + esc(m.resultado) + '</p>';
+      if (m.fallos && m.fallos.length) h += '<ul>' + m.fallos.slice(0, 12).map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('') + (m.fallos.length > 12 ? '<li>… y ' + (m.fallos.length - 12) + ' más</li>' : '') + '</ul>';
+      if (e === 'pendiente') h += '<p class="wc-ag-nota">Al aplicar se guarda a tu nombre y también se copia a ClickUp.</p>'
+        + '<div class="wc-ag-acc"><button type="button" class="wc-ag-send" data-p="aplicar" data-i="' + i + '">Aplicar ' + n + (n === 1 ? ' cambio' : ' cambios') + '</button>'
+        + '<button type="button" data-p="cancelar" data-i="' + i + '">Cancelar</button></div>';
+      else if (e === 'aplicada') h += '<div class="wc-ag-acc"><button type="button" data-p="deshacer" data-i="' + i + '">Deshacer</button></div>';
+      else if (!m.resultado && ESTADO_PROP[e]) h += '<p class="wc-ag-res">' + ESTADO_PROP[e] + '</p>';
+      return h + '</div>';
+    }
+
+    function canon(campo, v) {
+      if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) return 'null';
+      if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v)) return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Panama' }).format(new Date(v));
+      return JSON.stringify(v);
+    }
+    function ok(r, filas) {
+      if (r.error) throw new Error(r.error.message || String(r.error));
+      if (filas && !(r.data && r.data.length)) throw new Error('no tienes permiso para cambiarlo');
+      return r.data;
+    }
+
+    // Aplica (o deshace) los cambios de UN ítem. Si algo cambió desde que se propuso, no se pisa.
+    async function aplicarItem(V, id, cambios, deshacer, fallos) {
+      const sb = V.sb;
+      let hechos = 0;
+      const falla = function (c, txt) { fallos.push(c.item + ' · ' + c.etiqueta + ': ' + txt); };
+      const r = await sb.from('items').select('estado,prioridad,fecha_limite,fecha_inicio,nombre,descripcion,valores').eq('id', id).maybeSingle();
+      if (r.error || !r.data) { cambios.forEach(function (c) { falla(c, 'no encontré el ítem'); }); return 0; }
+      const actual = r.data;
+      const parche = {}, valores = Object.assign({}, actual.valores || {});
+      const enParche = [];
+      let hayValores = false;
+      for (const c of cambios) {
+        const meta = deshacer ? c.antes : c.despues, espera = deshacer ? c.despues : c.antes;
+        try {
+          if (c.campo === 'comentario') {
+            if (deshacer) ok(await sb.from('comentarios').delete().eq('id', c.comentarioId).select('id'), true);
+            else c.comentarioId = ok(await sb.from('comentarios').insert({ item_id: id, autor_id: V.yo.id, origen: 'persona', texto: c.despues, menciones: [] }).select('id'), true)[0].id;
+          } else if (c.campo === 'asignados') {
+            const a = ok(await sb.from('item_asignados').select('usuario_id').eq('item_id', id).order('orden')).map(function (x) { return x.usuario_id; });
+            const orden = function (l) { return JSON.stringify((l || []).slice().sort()); };
+            if (orden(a) !== orden(meta)) {
+              if (orden(a) !== orden(espera)) { falla(c, 'cambió mientras tanto, no lo toqué'); continue; }
+              // si cambia el principal, se quitan todos y se ponen en el orden pedido
+              const rehacer = a[0] !== (meta || [])[0];
+              for (const u of a) if (rehacer || (meta || []).indexOf(u) < 0) ok(await V.ed.quitar(id, u));
+              for (const u of meta || []) if (rehacer || a.indexOf(u) < 0) ok(await V.ed.asignar(id, u));
+            }
+          } else {
+            const fijo = COLUMNAS_ITEM.indexOf(c.campo) >= 0;
+            const hay = fijo ? actual[c.campo] : (actual.valores || {})[c.campo];
+            if (canon(c.campo, hay) !== canon(c.campo, meta)) {
+              if (canon(c.campo, hay) !== canon(c.campo, espera)) { falla(c, 'cambió mientras tanto, no lo toqué'); continue; }
+              if (fijo) parche[c.campo] = meta;
+              else { hayValores = true; if (meta === null || meta === undefined || meta === '') delete valores[c.campo]; else valores[c.campo] = meta; }
+              enParche.push(c);
+              continue;
+            }
+          }
+          c.hecho = !deshacer; hechos++;
+        } catch (e) { falla(c, e.message || String(e)); }
+      }
+      if (enParche.length) {
+        if (hayValores) parche.valores = valores;
+        try {
+          ok(await sb.from('items').update(parche).eq('id', id).select('id'), true);
+          enParche.forEach(function (c) { c.hecho = !deshacer; hechos++; });
+        } catch (e) { enParche.forEach(function (c) { falla(c, e.message || String(e)); }); }
+      }
+      return hechos;
+    }
+
+    async function aplicar(m, deshacer) {
+      const V = (typeof VistaProyectos !== 'undefined' && VistaProyectos) || null;
+      if (!V || !V.sb || !V.yo || !V.ed) { m.resultado = 'No puedo aplicar aquí: abre la pestaña Proyectos y vuelve a intentar.'; guardar(); pintar(); return; }
+      const lista = m.propuesta.cambios.filter(function (c) { return !deshacer || c.hecho; });
+      const porItem = new Map();
+      lista.forEach(function (c) { if (!porItem.has(c.item_id)) porItem.set(c.item_id, []); porItem.get(c.item_id).push(c); });
+      const fallos = [];
+      let hechos = 0, k = 0;
+      ocupado = true; m.estado = 'aplicando'; m.fallos = [];
+      for (const par of porItem) {
+        m.resultado = (deshacer ? 'Deshaciendo ' : 'Aplicando ') + (++k) + ' de ' + porItem.size + '…';
+        pintar();
+        try { hechos += await aplicarItem(V, par[0], par[1], deshacer, fallos); }
+        catch (e) { fallos.push(par[1][0].item + ': ' + (e.message || String(e))); }
+      }
+      ocupado = false;
+      m.fallos = fallos;
+      m.estado = deshacer ? 'deshecha' : (hechos ? 'aplicada' : 'pendiente');
+      m.resultado = (deshacer ? 'Deshechos ' : 'Aplicados ') + hechos + ' de ' + lista.length + ' cambios.' + (fallos.length ? ' Sin hacer:' : '');
+      guardar(); pintar();
+      try { await V.cargar(); } catch (e) { /* la tabla se refresca sola luego */ }
+    }
+
+    // Lo que el agente necesita recordar de una propuesta en los mensajes siguientes
+    function recuerdo(m) {
+      if (!m.propuesta) return m.content;
+      return m.content + '\n[Propuesta de ' + m.propuesta.cambios.length + ' cambios, ' + (m.estado || 'pendiente') + ': '
+        + m.propuesta.cambios.slice(0, 25).map(function (c) { return c.item_id + ' ' + c.campo + ' ' + c.antesTxt + ' > ' + c.despuesTxt; }).join('; ') + ']';
+    }
+
+    function burbuja(m, i) {
       if (m.role === 'user') return '<div class="wc-ag-b wc-ag-u">' + esc(m.content).replace(/\n/g, '<br>') + '</div>';
       let h = '<div class="wc-ag-b wc-ag-a' + (m.err ? ' wc-ag-e' : '') + '">' + md(m.content);
       if (m.consultas && m.consultas.length) {
@@ -1222,6 +1337,7 @@
         });
         h += '</details>';
       }
+      if (m.propuesta) h += tarjeta(m, i);
       return h + '</div>';
     }
     function pintar() {
@@ -1229,17 +1345,17 @@
       const cont = panel.querySelector('.wc-ag-m');
       let h = '';
       if (!msgs.length) {
-        h = '<div class="wc-ag-vacio"><p>Pregúntame lo que quieras saber de los datos: fechas, estados, proyectos, OPs…</p>'
+        h = '<div class="wc-ag-vacio"><p>Pregúntame por los datos o pídeme cambios. Antes de guardar te muestro qué voy a cambiar.</p>'
           + SUGERENCIAS.map(function (q) { return '<button type="button" class="wc-ag-sug" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>';
       } else h = msgs.map(burbuja).join('');
-      if (ocupado) h += '<div class="wc-ag-b wc-ag-a wc-ag-pensando">Consultando los datos<span>.</span><span>.</span><span>.</span></div>';
+      if (ocupado && !msgs.some(function (x) { return x.estado === 'aplicando'; })) h += '<div class="wc-ag-b wc-ag-a wc-ag-pensando">Consultando los datos<span>.</span><span>.</span><span>.</span></div>';
       cont.innerHTML = h;
       cont.scrollTop = cont.scrollHeight;
       const bt = panel.querySelector('.wc-ag-send');
       if (bt) bt.disabled = ocupado;
     }
     function historia() {
-      return msgs.filter(function (m) { return !m.err; }).slice(-12).map(function (m) { return { role: m.role, content: m.content }; });
+      return msgs.filter(function (m) { return !m.err; }).slice(-12).map(function (m) { return { role: m.role, content: recuerdo(m) }; });
     }
     async function enviar(texto) {
       texto = String(texto || '').trim();
@@ -1260,7 +1376,7 @@
         } finally { clearTimeout(t); }
         let j = null;
         try { j = await r.json(); } catch (e) { j = null; }
-        if (r.ok && j && j.respuesta) msgs.push({ role: 'assistant', content: j.respuesta, consultas: j.consultas || [] });
+        if (r.ok && j && j.respuesta) msgs.push({ role: 'assistant', content: j.respuesta, consultas: j.consultas || [], propuesta: j.propuesta || null });
         else msgs.push({ role: 'assistant', content: (j && j.mensaje) || ('No pude contestar (error ' + r.status + ').'), err: true });
       } catch (e) {
         msgs.push({ role: 'assistant', err: true, content: e && e.name === 'AbortError'
@@ -1297,6 +1413,12 @@
         '#wc-ag textarea{flex:1;resize:none;max-height:120px;padding:8px 10px;border:1px solid var(--divider,#d8d3ca);border-radius:10px;background:var(--card,#fff);color:inherit;font-family:inherit;font-size:14px}',
         '#wc-ag .wc-ag-send{border:0;border-radius:10px;background:#1a1a1a;color:#fff;padding:9px 14px;cursor:pointer;font-family:inherit;font-weight:600}',
         '#wc-ag .wc-ag-send:disabled{opacity:.45;cursor:default}',
+        '#wc-ag .wc-ag-a:has(.wc-ag-p){max-width:100%;width:100%;box-sizing:border-box}',
+        '#wc-ag .wc-ag-p{margin-top:8px}#wc-ag .wc-ag-lista{max-height:240px;overflow-y:auto;border:1px solid var(--divider,#e5e0d8);border-radius:8px;background:var(--card,#fff)}',
+        '#wc-ag .wc-ag-c{padding:6px 8px;border-bottom:1px solid var(--divider,#e5e0d8);font-size:13px}#wc-ag .wc-ag-c:last-child{border-bottom:0}',
+        '#wc-ag .wc-ag-c small{display:block;color:var(--faint,#777);font-size:11px}#wc-ag .wc-ag-c s{color:var(--faint,#777)}',
+        '#wc-ag .wc-ag-nota{font-size:12px;color:var(--faint,#777);margin:8px 0 0}#wc-ag .wc-ag-res{margin:8px 0 0;font-weight:600}',
+        '#wc-ag .wc-ag-acc{display:flex;gap:8px;margin-top:8px}#wc-ag .wc-ag-acc button:not(.wc-ag-send){border:1px solid var(--divider,#d8d3ca);background:var(--card,#fff);color:inherit;border-radius:10px;padding:8px 14px;cursor:pointer;font-family:inherit}',
         '@media (max-width:760px){#wc-ag{inset:0;width:auto;max-width:none;height:auto;border-radius:0;border:0;padding-bottom:env(safe-area-inset-bottom)}#wc-ag textarea{font-size:16px}}'
       ].join('\n');
       (document.head || document.documentElement).appendChild(st);
@@ -1311,12 +1433,20 @@
         + '<button type="button" data-a="nuevo" title="Nueva conversación" aria-label="Nueva conversación">↺</button>'
         + '<button type="button" data-a="cerrar" title="Cerrar" aria-label="Cerrar">✕</button></div>'
         + '<div class="wc-ag-m"></div>'
-        + '<form class="wc-ag-f"><textarea rows="1" placeholder="Escribe tu pregunta…"></textarea><button type="submit" class="wc-ag-send">Enviar</button></form>';
+        + '<form class="wc-ag-f"><textarea rows="1" placeholder="Pregunta o pide un cambio…"></textarea><button type="submit" class="wc-ag-send">Enviar</button></form>';
       document.body.appendChild(panel);
       const ta = panel.querySelector('textarea');
       panel.addEventListener('click', function (e) {
         const q = e.target.closest && e.target.closest('[data-q]');
         if (q) { enviar(q.getAttribute('data-q')); return; }
+        const p = e.target.closest && e.target.closest('[data-p]');
+        if (p) {
+          const m = msgs[Number(p.getAttribute('data-i'))], que = p.getAttribute('data-p');
+          if (!m || !m.propuesta || ocupado) return;
+          if (que === 'cancelar') { m.estado = 'cancelada'; guardar(); pintar(); }
+          else aplicar(m, que === 'deshacer');
+          return;
+        }
         const a = e.target.closest && e.target.closest('[data-a]');
         if (!a) return;
         if (a.getAttribute('data-a') === 'cerrar') cerrar();
