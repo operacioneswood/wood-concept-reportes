@@ -61,6 +61,9 @@
 }
 .pv-cols label { display: flex; align-items: center; gap: 8px; padding: 5px 6px; font-size: 13px; border-radius: 6px; cursor: pointer; }
 .pv-cols label:hover { background: var(--divider); }
+.pv-cols-acc { position: sticky; top: -8px; z-index: 1; display: flex; gap: 6px; margin: -8px -8px 4px; padding: 8px; background: #fff; border-bottom: 1px solid var(--border); }
+.pv-cols-acc button { flex: 1; min-height: 30px; padding: 4px 8px; font: inherit; font-size: 12px; background: #fff; color: var(--text); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+.pv-cols-acc button:hover { background: var(--divider); }
 
 /* ── Tabla ──────────────────────────────────────────────── */
 .pv-tabla-wrap {
