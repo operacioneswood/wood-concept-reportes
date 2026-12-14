@@ -72,7 +72,7 @@
   const fmt = v => (v ? V._fecha(v) : 'ninguna');
   const corto = (s, n) => V._corto(s, n);
 
-  const adminAjustes = () => !!(V.yo && V.yo.es_admin && typeof V.editarAjustes === 'function');   // ✎ para editar estados y campos (solo admin)
+  const adminAjustes = k => !!(V.yo && (V.yo.es_admin || (k && (V.yo.permisos || {})[k])) && typeof V.editarAjustes === 'function');   // ✎ según el permiso (estados o campos)
 
   // Editable para todos los que tengan nivel "editar" (mientras ClickUp sea el oficial, es modo prueba)
   const esAdm = () => !!(V.yo && V.yo.es_admin);
@@ -208,7 +208,7 @@
     const p = PV_PRIORIDAD[it.prioridad];
     return `<div class="fi-props">
       <div class="fi-p"><span class="fi-pl">Estado</span><span class="fi-pv">
-        ${ed ? `<button class="fi-sel" data-fi="menu-estado">${pill(it.tipo, it.estado)} <span class="fi-flecha">▾</span></button>` : pill(it.tipo, it.estado)}${adminAjustes() ? '<button class="ed-lapiz" data-fi="editar-estados" title="Editar los estados (nombre, color, orden…)">✎</button>' : ''}
+        ${ed ? `<button class="fi-sel" data-fi="menu-estado">${pill(it.tipo, it.estado)} <span class="fi-flecha">▾</span></button>` : pill(it.tipo, it.estado)}${adminAjustes('estados') ? '<button class="ed-lapiz" data-fi="editar-estados" title="Editar los estados (nombre, color, orden…)">✎</button>' : ''}
         ${sig ? `<button class="fi-sig" data-fi="siguiente" title="Pasar a ${esc(sig.nombre)}">▶ ${esc(sig.nombre)}</button>` : ''}
       </span></div>
       <div class="fi-p"><span class="fi-pl">Asignados</span><span class="fi-pv">${asig || '<span class="fi-vacio">Nadie</span>'}${ed ? '<button class="fi-mas" data-fi="menu-asignar" title="Asignar">＋</button>' : ''}</span></div>
@@ -238,10 +238,10 @@
     const filas = lista.map(c => {
       const v = (it.valores || {})[c.clave];
       return `<div class="fi-campo" data-k="${esc(c.clave)}">
-        <span class="fi-cn ${adminAjustes() ? 'fi-cn-ed' : ''}" title="${adminAjustes() ? 'Editar este campo' : esc(c.area || '')}" ${adminAjustes() ? 'data-ed="campo" data-k="' + esc(c.clave) + '"' : ''}><i>${ICONO[c.tipo] || '·'}</i>${esc(c.nombre)}</span>
+        <span class="fi-cn ${adminAjustes('campos') ? 'fi-cn-ed' : ''}" title="${adminAjustes('campos') ? 'Editar este campo' : esc(c.area || '')}" ${adminAjustes('campos') ? 'data-ed="campo" data-k="' + esc(c.clave) + '"' : ''}><i>${ICONO[c.tipo] || '·'}</i>${esc(c.nombre)}</span>
         <span class="fi-cv">${control(c, v, ed)}</span></div>`;
     }).join('');
-    return `<div class="fi-sec"><div class="fi-sec-t">Campos${adminAjustes() ? '<button class="ed-lapiz" data-ed="campo-nuevo" title="Crear un campo personalizado nuevo">＋ Campo</button>' : ''}</div>${filas || '<div class="fi-vacio">Sin campos</div>'}</div>`;
+    return `<div class="fi-sec"><div class="fi-sec-t">Campos${adminAjustes('campos') ? '<button class="ed-lapiz" data-ed="campo-nuevo" title="Crear un campo personalizado nuevo">＋ Campo</button>' : ''}</div>${filas || '<div class="fi-vacio">Sin campos</div>'}</div>`;
   }
 
   function control(c, v, ed) {
@@ -438,7 +438,7 @@
   const ED = V.ed = {
     aviso, menu, dia9,
     // Botón de pie para las listas (solo administradores): "＋ Agregar / editar …" abre Ajustes en ese sitio
-    pie: (txt, opciones) => (adminAjustes() ? { txt, fn: () => V.editarAjustes(opciones) } : null),
+    pie: (txt, opciones) => (adminAjustes(opciones && opciones.tab === 'estados' ? 'estados' : opciones && opciones.tab === 'personas' ? '' : 'campos') ? { txt, fn: () => V.editarAjustes(opciones) } : null),
     guardar: (id, cambios) => V.sb.from('items').update(cambios).eq('id', id),
     async valor(id, clave, valor) {
       const r = await V.sb.from('items').select('valores').eq('id', id).single();      // se lee de nuevo para no pisar lo de otros
