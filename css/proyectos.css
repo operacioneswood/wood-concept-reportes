@@ -139,3 +139,4 @@
 .pv-col-nombre .pv-plana-celda { flex-wrap: nowrap; }
 .pv-col-nombre .pv-n2 { flex: 1 1 auto; }
 .pv-col-nombre .pv-acc { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); margin: 0; background: #fff; padding: 2px; border-radius: 8px; }
+.pv-grupo-btn[data-grupo="_antig"] + .ed-lapiz { display: none; }
