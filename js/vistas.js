@@ -272,19 +272,25 @@
     await this._vAplicar(vw ? vw.config || {} : BASE, !vw);
   };
 
+  // Si hay una vista predeterminada, este navegador lo recuerda para abrir la bitácora directo en ella
+  const LLAVE_PRED = 'pv-pred-' + PV_CONFIG.bitacora;
+  V._vRecordarPred = function () {
+    const hay = this._v.lista.some(x => this._vPref(x.id).predeterminada);
+    try { if (hay) localStorage.setItem(LLAVE_PRED, '1'); else localStorage.removeItem(LLAVE_PRED); } catch (e) { /* sin almacenamiento */ }
+  };
+
   // Al abrir: enlace con #vista=…, o la vista predeterminada, o donde se quedó
   V._vInicial = async function () {
     const v = this._v, u = this.ui;
     if (v.iniciada) return;
     v.iniciada = true;
     const h = /#vista=([0-9a-f-]{36})/i.exec(location.hash);
-    if (h && v.lista.some(x => x.id === h[1])) { sessionStorage.setItem('pv-vista-sesion', '1'); return this._vIr(h[1]); }
+    if (h && v.lista.some(x => x.id === h[1])) { this._vRecordarPred(); return this._vIr(h[1]); }
     if (u.vistaId !== 'base' && !v.lista.some(x => x.id === u.vistaId)) { u.vistaId = 'base'; this._guardarUI(); }
-    if (!sessionStorage.getItem('pv-vista-sesion')) {
-      sessionStorage.setItem('pv-vista-sesion', '1');
-      const def = v.lista.find(x => this._vPref(x.id).predeterminada);
-      if (def && def.id !== u.vistaId) return this._vIr(def.id);
-    }
+    // La predeterminada manda cada vez que se entra, tal como está guardada
+    this._vRecordarPred();
+    const def = v.lista.find(x => this._vPref(x.id).predeterminada);
+    if (def) return this._vIr(def.id);
   };
 
   const ahora = () => new Date().toISOString();
@@ -325,6 +331,7 @@
     }, { onConflict: 'vista_id,usuario_id' });
     if (error) throw error;
     this._v.pref.set(id, nuevo);
+    this._vRecordarPred();
   };
 
   V._vSembrar = async function () {
@@ -385,7 +392,8 @@
           <label><input type="radio" name="pvm-vis" value="personal" checked> <b>Personal</b> — solo tú la ves</label>
           <label class="${edita ? '' : 'dis'}"><input type="radio" name="pvm-vis" value="bitacora" ${edita ? '' : 'disabled'}> <b>Compartida</b> — todos los de la bitácora de ${PV_CONFIG.nombreBitacora} la ven</label>
         </div>
-        <label class="pvm-chk dis" id="pvm-prot-l"><input type="checkbox" id="pvm-prot" disabled> 🔒 Protegida: solo su dueño o un administrador la puede cambiar</label>`,
+        <label class="pvm-chk dis" id="pvm-prot-l"><input type="checkbox" id="pvm-prot" disabled> 🔒 Protegida: solo su dueño o un administrador la puede cambiar</label>
+        <label class="pvm-chk"><input type="checkbox" id="pvm-pred"> ⌂ Que sea mi vista predeterminada (la que se abre al entrar)</label>`,
       alMontar: m => {
         const r = () => { const c = m.querySelector('input[name="pvm-vis"]:checked').value === 'bitacora'; m.querySelector('#pvm-prot').disabled = !c; m.querySelector('#pvm-prot-l').classList.toggle('dis', !c); if (!c) m.querySelector('#pvm-prot').checked = false; };
         m.querySelectorAll('input[name="pvm-vis"]').forEach(x => x.addEventListener('change', r));
@@ -395,7 +403,9 @@
         const nombre = m.querySelector('#pvm-nombre').value.trim();
         if (!nombre) { m.querySelector('#pvm-nombre').focus(); return false; }
         const vis = m.querySelector('input[name="pvm-vis"]:checked').value;
+        const pred = m.querySelector('#pvm-pred').checked;
         const vw = await this._vCrear(nombre, vis, m.querySelector('#pvm-prot').checked, cfg || this._vCfgActual());
+        if (pred) await this._vSetPref(vw.id, { predeterminada: true });
         this.ui.vistaId = vw.id;
         this._guardarUI();
         this.dibujar();
@@ -415,7 +425,8 @@
       if (!p.anclada && x.id !== u.vistaId) continue;
       const pre = (x.protegida ? '<span class="pv-vtab-i" title="Protegida">🔒</span>' : '')
         + (x.visibilidad === 'personal' ? '<span class="pv-vtab-i" title="Personal: solo tú la ves">👤</span>' : '')
-        + (p.favorita ? '<span class="pv-vtab-i fav" title="Favorita">★</span>' : '');
+        + (p.favorita ? '<span class="pv-vtab-i fav" title="Favorita">★</span>' : '')
+        + (p.predeterminada ? '<span class="pv-vtab-i" title="Tu vista predeterminada: se abre al entrar">⌂</span>' : '');
       html += tab(x.id, x.nombre, pre, u.vistaId === x.id);
     }
     html += '<button class="pv-vmas" data-a="todas" title="Todas las vistas">⋯</button><button class="pv-vnueva" data-a="nueva">+ Vista</button>';
@@ -739,6 +750,17 @@
       v.cargando = false;
     }
   };
+
+  // Con vista predeterminada, la bitácora abre directo en la pestaña Proyectos (si no se tocó otra antes)
+  let tocoMenu = false;
+  document.addEventListener('click', e => { if (e.isTrusted && e.target.closest && e.target.closest('.nav-btn')) tocoMenu = true; }, true);
+  const abrirPred = () => setTimeout(() => {
+    const b = document.querySelector('.nav-btn[data-screen="proyectos"]');
+    if (b && !V.visible && !tocoMenu) b.click();
+  }, 400);
+  let hayPred = false;
+  try { hayPred = !!localStorage.getItem(LLAVE_PRED); } catch (e) { /* nada */ }
+  if (hayPred) { if (document.readyState === 'complete') abrirPred(); else window.addEventListener('load', abrirPred); }
 
   // Enlace con #vista=…: abrir la pestaña Proyectos
   if (/#vista=[0-9a-f-]{36}/i.test(location.hash)) {
