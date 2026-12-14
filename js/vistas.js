@@ -58,13 +58,14 @@
     u.subtareas = x.subtareas || 'contraidas';
     u.vistaId = x.vista || 'base';
     u.base = x.base || null;   // columnas y orden propios de la pestaña Proyectos
+    u.gdir = x.gdir === -1 ? -1 : 1;   // -1 = los estados al revés
   };
 
   const guardarOrig = V._guardarUI;
   V._guardarUI = function () {
     guardarOrig.apply(this, arguments);
-    if (this.ui.vistaId === 'base') this.ui.base = { o: [...this.ui.ocultas], r: this.ui.orden };
-    try { localStorage.setItem('pv-ui-x' + PV_CONFIG.sufijo, JSON.stringify({ agrupar: this.ui.agrupar, subtareas: this.ui.subtareas, vista: this.ui.vistaId, base: this.ui.base })); } catch (e) { /* sin espacio */ }
+    if (this.ui.vistaId === 'base') this.ui.base = { o: [...this.ui.ocultas], r: this.ui.orden, g: this.ui.gdir };
+    try { localStorage.setItem('pv-ui-x' + PV_CONFIG.sufijo, JSON.stringify({ agrupar: this.ui.agrupar, subtareas: this.ui.subtareas, vista: this.ui.vistaId, base: this.ui.base, gdir: this.ui.gdir })); } catch (e) { /* sin espacio */ }
   };
 
   // ── Modo: lista plana o con proyectos ─────────────────────
@@ -75,15 +76,31 @@
     return this._hayFiltros() || u.subtareas === 'separadas' || (u.agrupar && u.agrupar !== 'estado');
   };
 
+  // Estados al revés (Instalación arriba); los terminados y cancelados siguen al final
+  V._girarGrupos = function (grupos) {
+    if (this.ui.gdir !== -1 || (this.ui.agrupar || 'estado') !== 'estado') return grupos;
+    const fin = g => {
+      const t = g.plano ? this._estado(g.items[0]).tipo : (g.estado || {}).tipo;
+      return t === 'cerrado' || t === 'cancelado';
+    };
+    return grupos.filter(g => !fin(g)).reverse().concat(grupos.filter(fin));
+  };
+
+  const thOrig = V._th;
+  V._th = function (c) {
+    if (c.k !== 'estado' || !this.ui || (this.ui.agrupar || 'estado') !== 'estado') return thOrig.call(this, c);
+    return '<button class="pv-th" data-orden="estado" title="Cambiar qué estado va arriba">' + esc(c.t) + (this.ui.gdir === -1 ? ' ▼' : ' ▲') + '</button>';
+  };
+
   const agruparOrig = V._agrupar;
   V._agrupar = function () {
     this._vStats = null;
     if (!this._plano()) {
       const g = agruparOrig.call(this);
       if (this.ui.subtareas === 'expandidas') g.forEach(x => x.filas.forEach(f => { if (f.ops.length) f.abierto = true; }));
-      return g;
+      return this._girarGrupos(g);
     }
-    return this._agruparPlano();
+    return this._girarGrupos(this._agruparPlano());
   };
 
   V._agruparPlano = function () {
@@ -210,20 +227,20 @@
   V._vCfgActual = function () {
     const u = this.ui;
     return { filtros: clon((u.filtros || []).filter(f => f && f.campo)), agrupar: u.agrupar || 'estado', subtareas: u.subtareas || 'contraidas',
-             orden: clon(u.orden), ocultas: [...u.ocultas], yo: !!u.yo, cerrados: !!u.cerrados };
+             orden: clon(u.orden), ocultas: [...u.ocultas], yo: !!u.yo, cerrados: !!u.cerrados, gdir: u.gdir === -1 ? -1 : 1 };
   };
 
   V._vNorm = function (cfg, base) {
     const f = (cfg.filtros || []).filter(x => x && x.campo).map((x, i) => [x.campo, x.op, x.valor == null ? null : x.valor, i && x.con === 'o' ? 'o' : 'y']);
     const o = { f, g: cfg.agrupar || 'estado', s: cfg.subtareas || 'contraidas', y: !!cfg.yo, x: !!cfg.cerrados };
-    if (!base) { o.o = cfg.orden || { k: 'nombre', dir: 1 }; o.h = [...(cfg.ocultas || [])].sort(); }
+    if (!base) { o.o = cfg.orden || { k: 'nombre', dir: 1 }; o.h = [...(cfg.ocultas || [])].sort(); o.gd = cfg.gdir === -1 ? -1 : 1; }
     return JSON.stringify(o);
   };
 
   // ¿Hay cambios sin guardar respecto a la vista abierta?
   V._vSucio = function () {
     const vw = this._vActual();
-    if (!vw && this.ui.ocultas.size) return true;   // en Proyectos, con columnas escogidas se puede guardar como vista
+    if (!vw && (this.ui.ocultas.size || this.ui.gdir === -1)) return true;   // en Proyectos, con columnas escogidas se puede guardar como vista
     return this._vNorm(this._vCfgActual(), !vw) !== this._vNorm(vw ? vw.config || {} : BASE, !vw);
   };
 
@@ -234,6 +251,7 @@
     u.subtareas = cfg.subtareas || 'contraidas';
     u.yo = !!cfg.yo;
     u.buscar = '';
+    u.gdir = (esBase ? u.base && u.base.g : cfg.gdir) === -1 ? -1 : 1;
     if (!esBase) {
       u.orden = cfg.orden && cfg.orden.k ? clon(cfg.orden) : { k: 'nombre', dir: 1 };
       u.ocultas = new Set(cfg.ocultas || []);
@@ -519,6 +537,17 @@
     enc.insertAdjacentHTML('afterend', this._vBarraHTML());
     this._vBarraEventos(r.querySelector('.pv-vistas'));
 
+    // clic en la columna Estado: cambia qué estado va arriba
+    if (!r._girarEv) {
+      r._girarEv = true;
+      r.addEventListener('click', e => {
+        if (!e.target.closest('[data-orden="estado"]') || (this.ui.agrupar || 'estado') !== 'estado') return;
+        e.stopPropagation();
+        this.ui.gdir = this.ui.gdir === -1 ? 1 : -1;
+        this._guardarUI(); this.dibujar();
+      }, true);
+    }
+
     // chips: agrupar y subtareas
     const cat = this._fpCatalogo();
     const gcampos = cat.lista.filter(c => ['estado', 'prioridad', 'asignados', 'tipo'].includes(c.k) || (c.custom && c.tipo === 'lista'));
@@ -531,8 +560,10 @@
       chip('pv-agrupar', 'Agrupar', gNombre, 'Cómo se agrupan las filas') +
       chip('pv-subt', 'Subtareas', forzado ? 'Por separado' : sNombre, forzado ? 'Con filtros (o agrupando por otro campo) las OPs se ven por separado, como en ClickUp' : 'Cómo se ven las OPs de cada proyecto'));
     barra.querySelector('#pv-agrupar').onclick = e => this._fpMenu(e.currentTarget, {
-      items: gcampos.map(c => ({ v: c.k, t: c.t })).concat([{ v: 'ninguno', t: 'Ninguno' }]), sel: [u.agrupar || 'estado'], ancho: 210,
-      onPick: k => { u.agrupar = k; this._guardarUI(); this.dibujar(); } });
+      items: gcampos.map(c => ({ v: c.k, t: c.t })).concat([{ v: 'ninguno', t: 'Ninguno' }],
+        (u.agrupar || 'estado') === 'estado' ? [{ sep: 'Qué estado va arriba' }, { v: '_asc', t: 'Sin asignar arriba' }, { v: '_desc', t: 'Instalación arriba' }] : []),
+      sel: [u.agrupar || 'estado', u.gdir === -1 ? '_desc' : '_asc'], ancho: 210,
+      onPick: k => { if (k === '_asc' || k === '_desc') u.gdir = k === '_desc' ? -1 : 1; else u.agrupar = k; this._guardarUI(); this.dibujar(); } });
     barra.querySelector('#pv-subt').onclick = e => this._fpMenu(e.currentTarget, {
       items: SUBT.map(x => ({ v: x[0], t: x[1] })), sel: [u.subtareas], ancho: 190,
       onPick: k => { u.subtareas = k; this._guardarUI(); this.dibujar(); } });
