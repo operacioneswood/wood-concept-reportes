@@ -1214,6 +1214,7 @@
       return h;
     }
     // ── Cambios propuestos por el agente: se aplican aquí, con tu sesión, solo al pulsar "Aplicar" ──
+    let copiaTodo = false;   // ¿la copia bitácora → ClickUp está encendida para todo?
     const COLUMNAS_ITEM = ['estado', 'prioridad', 'fecha_limite', 'fecha_inicio', 'nombre', 'descripcion'];
     const ESTADO_PROP = { cancelada: 'Cancelado: no se cambió nada.', aplicada: 'Aplicado.', deshecha: 'Deshecho.' };
 
@@ -1227,7 +1228,7 @@
       h += '</div>';
       if (m.resultado) h += '<p class="wc-ag-res">' + esc(m.resultado) + '</p>';
       if (m.fallos && m.fallos.length) h += '<ul>' + m.fallos.slice(0, 12).map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('') + (m.fallos.length > 12 ? '<li>… y ' + (m.fallos.length - 12) + ' más</li>' : '') + '</ul>';
-      if (e === 'pendiente') h += '<p class="wc-ag-nota">Al aplicar se guarda a tu nombre y también se copia a ClickUp.</p>'
+      if (e === 'pendiente') h += '<p class="wc-ag-nota">' + (copiaTodo ? 'Al aplicar se guarda a tu nombre y también se copia a ClickUp.' : 'Al aplicar se guarda a tu nombre solo en la bitácora (no se copia a ClickUp).') + '</p>'
         + '<div class="wc-ag-acc"><button type="button" class="wc-ag-send" data-p="aplicar" data-i="' + i + '">Aplicar ' + n + (n === 1 ? ' cambio' : ' cambios') + '</button>'
         + '<button type="button" data-p="cancelar" data-i="' + i + '">Cancelar</button></div>';
       else if (e === 'aplicada') h += '<div class="wc-ag-acc"><button type="button" data-p="deshacer" data-i="' + i + '">Deshacer</button></div>';
@@ -1502,7 +1503,15 @@
           const uid = s && s.data && s.data.session && s.data.session.user && s.data.session.user.id;
           if (uid) {
             const r = await sb.from('usuarios').select('es_admin').eq('auth_id', uid).maybeSingle();
-            if (r && r.data) { if (r.data.es_admin) poner(); return; }
+            if (r && r.data) {
+              if (r.data.es_admin) {
+                poner();
+                const e = await sb.from('config').select('valor').eq('clave', 'espejo').maybeSingle();
+                const v = e && e.data && e.data.valor;
+                copiaTodo = !!(v && v.activo && !Array.isArray(v.solo));
+              }
+              return;
+            }
           }
         }
       } catch (e) { /* se reintenta */ }
