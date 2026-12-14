@@ -22,8 +22,8 @@
   var ANTES_DISENO = ['sin asignar', 'asignado', 'en dibujo', 'diseño', 'enviado a aprobación', 'revisión de constructivo', 'correccion cotizacion', 'pend terceros', 'pendiente por obra', 'por asignar', 'proximos a entrar'];
   var GRUPOS = [['nuevo', 'Ítems nuevos'], ['asignado', 'Asignados'], ['dibujo', 'Pasaron a dibujo'], ['envio', 'Enviados a aprobación'],
     ['aprobado', 'Aprobados'], ['fabrica', 'Enviados a fábrica'], ['obra', 'Pausados']];
-  // La primera copia desde ClickUp (7 dic 2026) dejó historial que no son cambios reales
-  var CARGA_DESDE = Date.parse('2026-12-07T20:50:00Z'), CARGA_HASTA = Date.parse('2026-12-07T22:00:00Z');
+  // Las cargas iniciales desde ClickUp dejaron historial que no son cambios reales
+  var CARGAS = [['2026-11-27T19:40:00Z', '2026-11-27T21:20:00Z'], ['2026-12-07T20:50:00Z', '2026-12-07T22:00:00Z']].map(function (c) { return [Date.parse(c[0]), Date.parse(c[1])]; });
 
   var S = { periodo: '7', desde: '', hasta: '', excluir: new Set(), items: [], err: null, cargando: false, seq: 0 };
 
@@ -71,7 +71,7 @@
     acts.forEach(function (a) {
       var e = ETAPAS[a.despues], t = Date.parse(a.creado_en);
       if (!e || a.antes === a.despues) return;
-      if (t >= CARGA_DESDE && t <= CARGA_HASTA) return;
+      if (CARGAS.some(function (c) { return t >= c[0] && t <= c[1]; })) return;
       if (PAUSAS.indexOf(a.despues) >= 0 && ANTES_DISENO.indexOf(a.antes) < 0) return;
       meter(a.item_id, { ts: new Date(a.creado_en), label: e[0], icon: e[1], grupo: e[2], previo: a.antes });
     });
