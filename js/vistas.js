@@ -303,6 +303,23 @@
     if (def) return this._vIr(def.id);
   };
 
+  // Cada vez que se entra, la vista se ve igual: todo contraído, agrupada por estado
+  // (Sin asignar arriba, Instalación abajo), sin búsqueda ni filtros. Las columnas se respetan.
+  // Devuelve la vista predeterminada, si hay, para volver a aplicarla.
+  V._vEstandar = function () {
+    if (!this.ui) return null;
+    this._vExtras();
+    const u = this.ui, v = this._v;
+    const grupos = window.PV_GRUPOS_INICIAL || { 'proyecto terminado': true };
+    const orden = window.PV_ORDEN_INICIAL || { k: 'nombre', dir: 1 };
+    Object.assign(u, { buscar: '', yo: false, cerrados: false, filtros: [], agrupar: 'estado', subtareas: 'contraidas',
+      gdir: 1, vistaId: 'base', abiertos: new Set(), grupos: Object.assign({}, grupos), orden: Object.assign({}, orden) });
+    if (u.base) { u.ocultas = new Set(u.base.o || []); u.base.r = Object.assign({}, orden); u.base.g = 1; }
+    this._guardarUI();
+    const def = v.cargada && v.lista.find(x => this._vPref(x.id).predeterminada);
+    return def ? def.id : null;
+  };
+
   const ahora = () => new Date().toISOString();
   const reemplazar = (lista, fila) => { const i = lista.findIndex(x => x.id === fila.id); if (i >= 0) lista[i] = fila; else lista.push(fila); };
 
