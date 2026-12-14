@@ -132,6 +132,7 @@ const VistaProyectos = {
   },
 
   async mostrar() {
+    const entra = !this.visible;
     this.visible = true;
     const { data } = await this.sb.auth.getSession();
     this.session = data.session;
@@ -142,12 +143,22 @@ const VistaProyectos = {
       const ok = await this._cargarUsuario();
       if (!ok) return;
     }
+    // Cada vez que se entra, la vista arranca igual (ver _vEstandar en vistas.js)
+    let predeterminada = null;
+    if (entra && this._vEstandar) {
+      const habiaCerrados = !!(this.ui && this.ui.cerrados);
+      predeterminada = this._vEstandar();
+      if (habiaCerrados) this.datos = null;           // hay que volver a leer sin los cerrados
+      else if (this.datos) this.raiz.innerHTML = '';   // para que no se conserve el desplazamiento
+      window.scrollTo(0, 0);
+    }
     if (!this.datos) {
       this.raiz.innerHTML = this._cargandoHTML('Cargando proyectos…');
       await this.cargar();
     } else {
       this.dibujar();
     }
+    if (predeterminada) await this._vIr(predeterminada);
   },
 
   // ── Entrar ───────────────────────────────────────────────
