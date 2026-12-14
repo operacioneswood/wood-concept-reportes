@@ -30,7 +30,9 @@ const App = {
     this._bindUpload();
     this._bindModeToggle();
     this._bindReportActions();
-    this._showScreen('upload');
+    // La app abre en Proyectos (el clic se hace cuando esa pestaña ya arrancó)
+    this._showScreen('proyectos');
+    setTimeout(() => { const b = document.querySelector('.nav-btn[data-screen="proyectos"]'); if (b) b.click(); }, 0);
     await this.refreshSavedMonths();
   },
 
@@ -44,6 +46,8 @@ const App = {
     document.querySelectorAll('.nav-btn').forEach(b => {
       b.classList.toggle('active', b.dataset.screen === id);
     });
+    // Cada vez que se entra a Reportes se vuelve a leer la bitácora
+    if (id === 'upload') this._syncClickUp(false);
     if (id === 'dashboard') Dashboard.render().catch(console.error);
     if (id === 'compare')   Compare.render().catch(console.error);
     if (id === 'team')      Team.render().catch(console.error);
@@ -101,7 +105,7 @@ const App = {
     const forceBtn = document.getElementById('cu-force-btn');
     if (syncBtn)  { syncBtn.disabled  = true; syncBtn.textContent  = '⟳ Sincronizando…'; }
     if (forceBtn) { forceBtn.disabled = true; }
-    this._setSyncStatus('loading', force ? 'Forzando sincronización…' : 'Conectando con ClickUp…');
+    this._setSyncStatus('loading', 'Leyendo la bitácora…');
 
     try {
       const result = await ClickUpIntegration.fetchParsedTasks(listId, {
@@ -125,11 +129,7 @@ const App = {
       if (n === 0) {
         const statusEl = document.getElementById('cu-sync-status');
         if (statusEl) {
-          statusEl.innerHTML  = `⚠ 0 tareas encontradas (${rlbl}).`
-            + `<br><small>Las listas encontradas no tienen tareas visibles con este token, `
-            + `o el ID no corresponde a ningún espacio, carpeta ni lista de ClickUp. `
-            + `Prueba copiando el ID directamente desde la URL de una lista (`
-            + `termina en <code>/li/XXXXXXXX</code>).</small>`;
+          statusEl.innerHTML  = '⚠ La bitácora no devolvió datos. Recarga la página y, si sigue igual, avisa.';
           statusEl.className  = 'cu-sync-status cu-sync-warn';
           statusEl.style.display = 'block';
         }
@@ -167,7 +167,7 @@ const App = {
         statusEl.style.display = 'block';
       }
     } catch (err) {
-      this._setSyncStatus('error', '✗ ' + err.message);
+      this._setSyncStatus('error', '✗ No se pudieron cargar los datos de la bitácora. ' + err.message);
       console.error(err);
     } finally {
       this._syncing = false;
@@ -327,10 +327,10 @@ const App = {
         badge.classList.remove('hidden');
         badge.className = badge.className.replace(/\bmode-[abc]\b/g, '');
         badge.classList.add(`mode-${mode.toLowerCase()}`);
-        const src = this._sourceMode === 'api' ? 'ClickUp API' : 'Solo ClickUp';
+        const src = this._sourceMode === 'api' ? 'Bitácora' : 'Solo ClickUp';
         const labels = {
           A: `Modo A · ${src}`,
-          B: `Modo B · ${this._sourceMode === 'api' ? 'ClickUp API' : 'ClickUp'} + Fábrica`,
+          B: `Modo B · ${this._sourceMode === 'api' ? 'Bitácora' : 'ClickUp'} + Fábrica`,
           C: 'Modo C · Solo Fábrica',
         };
         text.textContent = labels[mode];
@@ -368,7 +368,7 @@ const App = {
     const month = parseInt(document.getElementById('sel-month')?.value || this._month, 10);
     const year  = parseInt(document.getElementById('inp-year')?.value  || this._year,  10);
 
-    if (!mode)  { this._showError(this._sourceMode === 'api' ? 'Sincroniza con ClickUp primero.' : 'Carga al menos un archivo CSV.'); return; }
+    if (!mode)  { this._showError(this._sourceMode === 'api' ? 'Todavía no se han leído los datos de la bitácora. Recarga la página.' : 'Carga al menos un archivo CSV.'); return; }
     if (!month || !year) { this._showError('Selecciona mes y año.'); return; }
 
     try {
