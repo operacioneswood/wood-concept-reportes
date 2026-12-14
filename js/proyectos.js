@@ -204,7 +204,7 @@ const VistaProyectos = {
 
   async _cargarUsuario() {
     const { data: yo, error } = await this.sb.from('usuarios')
-      .select('id, nombre, email, iniciales, color, es_admin')
+      .select('*')
       .eq('auth_id', this.session.user.id).maybeSingle();
     if (error || !yo) {
       this.raiz.innerHTML = this._sinAcceso(error
