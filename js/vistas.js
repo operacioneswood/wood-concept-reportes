@@ -57,12 +57,14 @@
     u.agrupar = x.agrupar || 'estado';
     u.subtareas = x.subtareas || 'contraidas';
     u.vistaId = x.vista || 'base';
+    u.base = x.base || null;   // columnas y orden propios de la pestaña Proyectos
   };
 
   const guardarOrig = V._guardarUI;
   V._guardarUI = function () {
     guardarOrig.apply(this, arguments);
-    try { localStorage.setItem('pv-ui-x' + PV_CONFIG.sufijo, JSON.stringify({ agrupar: this.ui.agrupar, subtareas: this.ui.subtareas, vista: this.ui.vistaId })); } catch (e) { /* sin espacio */ }
+    if (this.ui.vistaId === 'base') this.ui.base = { o: [...this.ui.ocultas], r: this.ui.orden };
+    try { localStorage.setItem('pv-ui-x' + PV_CONFIG.sufijo, JSON.stringify({ agrupar: this.ui.agrupar, subtareas: this.ui.subtareas, vista: this.ui.vistaId, base: this.ui.base })); } catch (e) { /* sin espacio */ }
   };
 
   // ── Modo: lista plana o con proyectos ─────────────────────
@@ -221,6 +223,7 @@
   // ¿Hay cambios sin guardar respecto a la vista abierta?
   V._vSucio = function () {
     const vw = this._vActual();
+    if (!vw && this.ui.ocultas.size) return true;   // en Proyectos, con columnas escogidas se puede guardar como vista
     return this._vNorm(this._vCfgActual(), !vw) !== this._vNorm(vw ? vw.config || {} : BASE, !vw);
   };
 
@@ -234,6 +237,9 @@
     if (!esBase) {
       u.orden = cfg.orden && cfg.orden.k ? clon(cfg.orden) : { k: 'nombre', dir: 1 };
       u.ocultas = new Set(cfg.ocultas || []);
+    } else if (u.base) {
+      u.ocultas = new Set(u.base.o || []);
+      if (u.base.r) u.orden = clon(u.base.r);
     }
     if (this._fpCerrar) this._fpCerrar();
     const c = !!cfg.cerrados;
@@ -475,7 +481,8 @@
         const vw = this._vActual();
         const items = [];
         if (vw && this._vPuede(vw, 'editar')) items.push({ v: 'cambios', t: 'Guardar cambios en "' + vw.nombre + '"' });
-        items.push({ v: 'nueva', t: 'Guardar como nueva vista…' }, { v: 'descartar', t: 'Descartar cambios' });
+        items.push({ v: 'nueva', t: 'Guardar como nueva vista…' });
+        if (vw || this._vNorm(this._vCfgActual(), true) !== this._vNorm(BASE, true)) items.push({ v: 'descartar', t: 'Descartar cambios' });
         this._fpMenu(b, { items, ancho: 260, onPick: async k => {
           if (k === 'cambios') b.parentNode.querySelector('[data-a="guardar"]').click();
           else if (k === 'nueva') this._vModalNueva();
