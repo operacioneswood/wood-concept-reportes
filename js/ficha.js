@@ -455,7 +455,7 @@
       const r = await V.sb.from('item_asignados').select('usuario_id').eq('item_id', id);
       if (r.error) { aviso(r.error.message, true); return; }
       const act = new Set(r.data.map(x => x.usuario_id));
-      const todos = [...V.usuarios.values()].sort((x, y) => x.nombre.localeCompare(y.nombre));
+      const todos = [...V.usuarios.values()].filter(u => u.activo !== false || act.has(u.id)).sort((x, y) => x.nombre.localeCompare(y.nombre));
       const pie = ED.pie('＋ Agregar / editar personas', { tab: 'personas' });
       cerrarMenus();
       const m = document.createElement('div');
@@ -633,7 +633,7 @@
     const m = /@([^\s@]*)$/.exec(t.value.slice(0, t.selectionStart));
     if (!m) { sug.hidden = true; return; }
     const q = V._norm(m[1]);
-    const lista = [...V.usuarios.values()].filter(u => V._norm(u.nombre).includes(q)).slice(0, 6);
+    const lista = [...V.usuarios.values()].filter(u => u.activo !== false && V._norm(u.nombre).includes(q)).slice(0, 6);
     if (!lista.length) { sug.hidden = true; return; }
     sug.innerHTML = lista.map(u => `<button type="button" data-n="${esc(u.nombre)}">${avatar(u.id)} ${esc(u.nombre)}</button>`).join('');
     sug.hidden = false;
