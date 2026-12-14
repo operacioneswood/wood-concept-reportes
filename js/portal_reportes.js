@@ -1,100 +1,17 @@
 // ─────────────────────────────────────────────────────────────
-// js/portal_reportes.js — Los reportes de Diseño leen del PORTAL (interruptor)
+// js/portal_reportes.js — Los reportes de Diseño leen de la BITÁCORA
 //
 // Los reportes (mensual, histórico, comparar meses, equipo, estado de proyectos) piden sus
-// tareas a ClickUpIntegration.fetchParsedTasks. Este archivo, SOLO si el interruptor está en
-// "portal", reemplaza esa función para armar las mismas tareas desde portal.items (con la misma
-// forma que da la API de ClickUp), así que ningún reporte cambia: reciben lo de siempre.
+// tareas a ClickUpIntegration.fetchParsedTasks. Este archivo reemplaza esa función para
+// armarlas desde portal.items (con la misma forma que da la API de ClickUp), así ningún
+// reporte cambia. La bitácora copia ClickUp cada 5 minutos y escribe en él lo que se cambie aquí.
 //
-//   Activar:    botón 🧪 de la barra de arriba (solo administradores) o abrir con ?fuente=portal
-//   Desactivar: botón 🧪 otra vez, ?fuente=clickup, o "↩ ClickUp" de la barrita de abajo
-//
-// En modo portal esta pantalla es de SOLO LECTURA: lo único que escribía en ClickUp
-// ("Estado de proyectos" → asignar diseñador) se bloquea con un aviso.
-//
-// Usa la sesión de la pestaña "Proyectos" (mismo cliente del portal): hay que haber entrado ahí.
-// Va al final, después de edicion.js. Si el interruptor no está en "portal", no hace nada.
+// Usa la sesión de la pestaña "Proyectos": hay que haber entrado ahí con Google.
+// Va al final, después de edicion.js.
 // ─────────────────────────────────────────────────────────────
 (function () {
-  const LLAVE = 'rp_fuente';
-  const LLAVE_ADM = 'rp_es_admin';
-  const q = /[?&]fuente=(portal|clickup)\b/.exec(location.search);
-  try {
-    if (q && q[1] === 'portal') localStorage.setItem(LLAVE, 'portal');
-    else if (q) localStorage.removeItem(LLAVE);
-  } catch (e) { /* sin almacenamiento */ }
-  let activo = false;
-  try { activo = localStorage.getItem(LLAVE) === 'portal'; } catch (e) { /* nada */ }
-
-  const limpiarCaches = () => { try { localStorage.removeItem('cu_tasks_cache'); } catch (e) { /* nada */ } };
-
-  // ── Botón 🧪 (solo administradores) ──
-  function botonFuente() {
-    const caja = document.querySelector('.nav-links');
-    if (!caja || document.getElementById('rp-btn-fuente')) return;
-    const b = document.createElement('button');
-    b.className = 'nav-btn';
-    b.id = 'rp-btn-fuente';
-    b.type = 'button';
-    b.textContent = '🧪';
-    b.title = activo ? 'Los reportes leen del PORTAL (prueba). Toca para volver a ClickUp.' : 'Los reportes leen de ClickUp. Toca para probarlos con el portal.';
-    b.style.display = 'none';
-    if (activo) { b.style.background = '#1f1a15'; b.style.color = '#fff'; }
-    try { if (localStorage.getItem(LLAVE_ADM) === '1') b.style.display = ''; } catch (e) { /* nada */ }
-    b.addEventListener('click', () => {
-      try { if (activo) localStorage.removeItem(LLAVE); else localStorage.setItem(LLAVE, 'portal'); } catch (e) { /* nada */ }
-      limpiarCaches();
-      location.href = location.pathname;
-    });
-    caja.appendChild(b);
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', botonFuente); else botonFuente();
-
-  // Quién es administrador: por el usuario de la pestaña Proyectos, o preguntándole a la base con la sesión
-  let consultando = false;
-  function decidirAdmin(esAdm) {
-    try { if (esAdm) localStorage.setItem(LLAVE_ADM, '1'); else localStorage.removeItem(LLAVE_ADM); } catch (e) { /* nada */ }
-    const b = document.getElementById('rp-btn-fuente');
-    if (b) b.style.display = esAdm ? '' : 'none';
-    if (!esAdm && activo) {   // alguien que no es administrador no se queda en modo prueba
-      try { localStorage.removeItem(LLAVE); } catch (e) { /* nada */ }
-      limpiarCaches();
-      location.href = location.pathname;
-    }
-  }
-  async function revisarAdmin() {
-    const V = typeof VistaProyectos !== 'undefined' ? VistaProyectos : null;
-    if (V && V.yo) { decidirAdmin(!!V.yo.es_admin); return true; }
-    if (V && V.session && V.sb && !consultando) {
-      consultando = true;
-      try {
-        const r = await V.sb.from('usuarios').select('es_admin').eq('auth_id', V.session.user.id).maybeSingle();
-        if (r && r.data) { decidirAdmin(!!r.data.es_admin); return true; }
-      } catch (e) { /* se vuelve a intentar */ }
-      consultando = false;
-    }
-    return false;
-  }
-  const relojAdm = setInterval(async () => { if (await revisarAdmin()) clearInterval(relojAdm); }, 2500);
-
-  if (!activo || typeof ClickUpIntegration === 'undefined') return;
-
-  // ── Barrita de abajo ──
-  function pintarBarra() {
-    if (document.getElementById('rp-barra')) return;
-    const b = document.createElement('div');
-    b.id = 'rp-barra';
-    b.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:9999;background:#1f1a15;color:#fff;border-radius:12px;padding:8px 12px;font:500 12px DM Sans,Inter,sans-serif;display:flex;gap:8px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.25)';
-    b.innerHTML = '<span>🧪 Reportes leyendo del PORTAL · prueba (solo lectura)</span>'
-      + '<button style="background:#fff1;border:1px solid #fff4;color:#fff;border-radius:8px;padding:3px 9px;cursor:pointer;font:inherit">↩ ClickUp</button>';
-    b.querySelector('button').addEventListener('click', () => {
-      try { localStorage.removeItem(LLAVE); } catch (e) { /* nada */ }
-      limpiarCaches();
-      location.href = location.pathname;
-    });
-    document.body.appendChild(b);
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', pintarBarra); else pintarBarra();
+  try { ['rp_fuente', 'rp_es_admin', 'cu_tasks_cache'].forEach(k => localStorage.removeItem(k)); } catch (e) { /* nada */ }
+  if (typeof ClickUpIntegration === 'undefined') return;
 
   // ── De portal.items a "tarea de ClickUp" ──
   // Nombres de campos que los reportes buscan → clave del campo en el portal
@@ -183,13 +100,54 @@
       localStorage.setItem(this._SYNC_TIME_KEY, new Date().toISOString());
       localStorage.setItem(this._SYNC_COUNT_KEY, String(rawTasks.length));
     } catch (e) { /* nada */ }
-    return { rawTasks, fieldIds, fieldNames, parsedTasks, resolvedLabel: 'Portal Wood Concept (prueba)', fromCache: false };
+    return { rawTasks, fieldIds, fieldNames, parsedTasks, resolvedLabel: 'Bitácora Wood Concept', fromCache: false };
   };
 
-  // Lo único que escribía en ClickUp: asignar diseñador en "Estado de proyectos"
+  // "Estado de proyectos" → asignar diseñador: se guarda en la bitácora (la copia lo lleva a ClickUp)
   if (typeof Schedule !== 'undefined') {
-    Schedule._syncAsignacion = async function () {
-      alert('Modo prueba del portal: esta pantalla es de solo lectura. Los cambios de asignación se hacen en la pestaña "Proyectos".');
+    Schedule._syncAsignacion = async function (container) {
+      const cambios = Array.from(this._asignDraft.values());
+      const V = typeof VistaProyectos !== 'undefined' ? VistaProyectos : null;
+      if (!V || !V.sb) { alert('La bitácora todavía no está lista. Espera unos segundos.'); return; }
+      const ru = await V.sb.from('usuarios').select('id, nombre');
+      if (ru.error) { alert('No se pudo leer el equipo: ' + ru.error.message); return; }
+      const porNombre = new Map();
+      for (const u of ru.data || []) porNombre.set((typeof CU_MAP !== 'undefined' && CU_MAP[u.nombre]) || u.nombre, u.id);
+
+      const errores = [];
+      let bien = 0;
+      for (const c of cambios) {
+        const uid = porNombre.get(c.assignName);
+        if (!uid) { errores.push(c.taskName + ': no encontré a "' + c.assignName + '" en la bitácora'); continue; }
+        const r = await V.sb.from('item_asignados').insert({ item_id: c.taskId, usuario_id: uid });
+        if (r.error && r.error.code !== '23505') { errores.push(c.taskName + ': ' + r.error.message); continue; }
+        const local = this._apiTasks.find(t => t.taskId === c.taskId);
+        if (local && !local.allDesigners.includes(c.assignName)) local.allDesigners.push(c.assignName);
+        bien++;
+      }
+      this._asignDraft.clear();
+      this._renderAsignacion(container);
+      if (errores.length) alert(bien + ' de ' + cambios.length + ' guardados.\n\n' + errores.join('\n'));
+    };
+    const barraOrig = Schedule._buildDraftBar;
+    Schedule._buildDraftBar = function () {
+      return barraOrig.apply(this, arguments).replace('sincronizar con ClickUp', 'guardar');
     };
   }
+
+  // Al entrar con Google en "Proyectos", los reportes se cargan solos
+  let t0 = Date.now();
+  const esperar = setInterval(() => {
+    const V = typeof VistaProyectos !== 'undefined' ? VistaProyectos : null;
+    if (V && V.sb) {
+      clearInterval(esperar);
+      let primera = true;
+      V.sb.auth.onAuthStateChange(ev => {
+        if (ev === 'SIGNED_IN' && primera && typeof App !== 'undefined' && !(App._rawTasks || []).length) {
+          primera = false;
+          setTimeout(() => { const b = document.getElementById('cu-sync-btn'); if (b && !b.disabled) b.click(); }, 500);
+        }
+      });
+    } else if (Date.now() - t0 > 20000) clearInterval(esperar);
+  }, 500);
 })();
