@@ -115,7 +115,7 @@
       }
       if (!oficial && !avisadoPrueba) {
         avisadoPrueba = true;
-        ED.aviso('Guardado. Modo prueba: no llega a ClickUp y la sincronización puede pisarlo.');
+        ED.aviso('Guardado.');
       } else ED.aviso('Guardado');
       ED.tras(it.id);
     });
