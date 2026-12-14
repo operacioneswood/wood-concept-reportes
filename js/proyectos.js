@@ -233,7 +233,7 @@ const VistaProyectos = {
     try {
       const [rv, re, rc, ru] = await Promise.all([
         this.sb.rpc('vista_proyectos', { p_con_cerrados: !!this.ui.cerrados }),
-        this.estados.op.size ? { data: null } : this.sb.from('estados').select('aplica, clave, nombre, color, orden, tipo'),
+        this.estados.op.size ? { data: null } : this.sb.from('estados').select('aplica, clave, nombre, color, orden, tipo, etapa'),
         this.campos.size     ? { data: null } : this.sb.from('campos').select('clave, nombre, tipo, opciones'),
         this.sb.from('usuarios').select('id, nombre, iniciales, color, activo'),
       ]);
@@ -392,7 +392,8 @@ const VistaProyectos = {
     }
     const est = this._estado(it);
     nombre += `<span class="pv-punto" style="background:${this._esc(est.color)}" title="${this._esc(est.nombre)}"></span>`;
-    nombre += `<a class="pv-nombre"${it.origen === 'portal' ? '' : ' href="https://app.clickup.com/t/' + encodeURIComponent(it.id) + '" target="_blank" rel="noopener" title="Abrir en ClickUp"'}>${this._resaltar(it.nombre)}</a>`;
+    nombre += `<a class="pv-nombre"${it.origen === 'portal' ? ' style="cursor:pointer" title="Ver detalle e historial"' : ' href="https://app.clickup.com/t/' + encodeURIComponent(it.id) + '" target="_blank" rel="noopener" title="Ver detalle e historial (Ctrl+clic: abrir en ClickUp)"'}>${this._resaltar(it.nombre)}</a>`;
+    nombre += this._etapaHTML(it) + this._antigHTML(it);
     if (!esOp && todas.length) {
       nombre += `<span class="pv-nops" title="${this._esc(this._resumenOps(todas))}">⤷ ${todas.length}</span>`;
       if (it.avance != null) {
@@ -471,6 +472,35 @@ const VistaProyectos = {
     return m.get(it.estado) || { nombre: String(it.estado || '').toUpperCase(), color: '#87909e', orden: 999 };
   },
 
+  // ── Etapa y antigüedad (etiquetas chiquitas junto al nombre) ──
+  // La etapa del estado: una OP "en proceso" es de instalación. Las pausas usan la etapa del estado anterior.
+  _etapaHTML(it) {
+    const m = this.estados[it.tipo] || new Map();
+    const e = m.get(it.estado) || {};
+    const etapa = e.tipo === 'cerrado' ? 'cerrado' : e.etapa || (e.tipo === 'pausa' ? (m.get(it.estado_base) || {}).etapa : null);
+    const txt = { sin_asignar: 'sin asignar', diseno: 'en diseño', fabrica: 'en fábrica', instalacion: 'en instalación', cerrado: 'terminado' }[etapa];
+    if (!txt) return '';
+    const p = [...this.estados.proyecto.values()].find(x => x.etapa === etapa);
+    return '<span class="pv-etapa" title="Etapa" style="display:inline-block;flex:none;margin-left:6px;padding:0 6px;border-radius:999px;font-size:10px;line-height:15px;font-weight:600;white-space:nowrap;color:#fff;background:'
+      + this._esc((p && p.color) || '#87909e') + '">' + txt + '</span>';
+  },
+
+  // Desde cuándo está abierto: cierre de venta, o el inicio de dibujo más antiguo entre sus OPs
+  _fechaAntig(it, k) {
+    if (k === '_cierre') return (it.valores || {}).cierre_de_venta || null;
+    const todos = it.tipo === 'proyecto' ? [it, ...(this.opsDe.get(it.id) || [])] : [it];
+    return todos.flatMap(x => [x.fecha_inicio, (x.valores || {}).asignado_a_disenador]).filter(Boolean).map(String).sort()[0] || null;
+  },
+
+  _antigHTML(it) {
+    const k = this.ui.orden.k;
+    if (k !== '_cierre' && k !== '_dibujo') return '';
+    const f = this._fechaAntig(it, k);
+    const dias = f ? Math.max(0, Math.floor((Date.now() - new Date(f).getTime()) / 864e5)) : 0;
+    const txt = f ? new Date(f).toLocaleDateString('es-PA', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'America/Panama' }) + ' · ' + dias + ' días' : 'sin fecha';
+    return '<span class="pv-antig" style="flex:none;margin-left:6px;font-size:11px;white-space:nowrap;opacity:.7">' + txt + '</span>';
+  },
+
   // ── Agrupar, filtrar y ordenar ───────────────────────────
 
   _agrupar() {
@@ -513,7 +543,7 @@ const VistaProyectos = {
 
   // Con los proyectos ordenados por nombre, las OPs van por NO. OP (01, 02, 03…)
   _ordenarOps(ops) {
-    if (this.ui.orden.k !== 'nombre') return this._ordenar(ops);
+    if (this.ui.orden.k !== 'nombre' && !this.ui.orden.k.startsWith('_')) return this._ordenar(ops);
     const num = it => String(it.valores?.no_op ?? '').trim();
     const texto = (x, y) => x.localeCompare(y, 'es', { numeric: true });
     return ops.slice().sort((a, b) => {
@@ -528,6 +558,7 @@ const VistaProyectos = {
     const col = PV_COLUMNAS.find(c => c.k === k);
     const clave = it => {
       if (k === 'nombre') return this._norm(it.nombre);
+      if (k === '_cierre' || k === '_dibujo') { const f = this._fechaAntig(it, k); return f ? new Date(f).getTime() : null; }
       if (!col) return null;
       const v = this._valor(it, col);
       if (v == null || v === '') return null;
