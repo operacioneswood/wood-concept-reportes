@@ -95,6 +95,15 @@
   const agruparOrig = V._agrupar;
   V._agrupar = function () {
     this._vStats = null;
+  const ant = this.ui.orden.k;
+  if ((ant === '_cierre' || ant === '_dibujo') && !this._plano()) {
+    // Por antigüedad: todos los proyectos juntos, sin importar el estado
+    const filas = agruparOrig.call(this).flatMap(g => g.filas);
+    const pos = new Map(this._ordenar(filas.map(f => f.item)).map((it, i) => [it.id, i]));
+    filas.sort((a, b) => pos.get(a.item.id) - pos.get(b.item.id));
+    if (this.ui.subtareas === 'expandidas') filas.forEach(f => { if (f.ops.length) f.abierto = true; });
+    return [{ clave: '_antig', estado: { nombre: 'MÁS ANTIGUOS PRIMERO · ' + (ant === '_cierre' ? 'CIERRE DE VENTA' : 'INICIO DE DIBUJO'), color: '#6b4f3a' }, filas }];
+  }
     if (!this._plano()) {
       const g = agruparOrig.call(this);
       if (this.ui.subtareas === 'expandidas') g.forEach(x => x.filas.forEach(f => { if (f.ops.length) f.abierto = true; }));
@@ -112,7 +121,7 @@
     this._pmap = new Map(this.datos.proyectos.map(p => [p.id, p]));
     this._vStats = { n: todos.length, proy: todos.filter(i => i.tipo === 'proyecto').length, ops: todos.filter(i => i.tipo === 'op').length };
 
-    const k = u.agrupar || 'estado';
+    const k = String(u.orden.k).startsWith('_') ? 'ninguno' : (u.agrupar || 'estado');
     const campo = this._fpCatalogo().mapa.get(k);
     const grupos = new Map();
     const meter = (clave, meta, it) => {
@@ -173,8 +182,9 @@
     const esOp = it.tipo === 'op';
     const padre = esOp && this._pmap ? this._pmap.get(it.padre_id) : null;
     const est = this._estado(it);
-    let nom = `<a class="pv-nombre"${it.origen === 'portal' ? '' : ' href="https://app.clickup.com/t/' + encodeURIComponent(it.id) + '" target="_blank" rel="noopener" title="Abrir en ClickUp"'}>${this._resaltar(it.nombre)}</a>`;
-    const ops = !esOp ? (this.opsDe.get(it.id) || []) : [];
+    let nom = `<a class="pv-nombre"${it.origen === 'portal' ? ' style="cursor:pointer" title="Ver detalle e historial"' : ' href="https://app.clickup.com/t/' + encodeURIComponent(it.id) + '" target="_blank" rel="noopener" title="Ver detalle e historial (Ctrl+clic: abrir en ClickUp)"'}>${this._resaltar(it.nombre)}</a>`;
+    nom += this._etapaHTML(it) + this._antigHTML(it);
+  const ops = !esOp ? (this.opsDe.get(it.id) || []) : [];
     if (ops.length) nom += `<span class="pv-nops" title="${esc(this._resumenOps(ops))}">⤷ ${ops.length}</span>`;
     if (it.avance != null) nom += `<span class="pv-avance-n" title="Avance">${it.avance}%</span>`;
     if (it.descripcion) nom += '<span class="pv-icono" title="Tiene descripción">≡</span>';
@@ -571,7 +581,13 @@
     ancla.insertAdjacentHTML('afterend',
       chip('pv-agrupar', 'Agrupar', gNombre, 'Cómo se agrupan las filas') +
       chip('pv-subt', 'Subtareas', forzado ? 'Por separado' : sNombre, forzado ? 'Con filtros (o agrupando por otro campo) las OPs se ven por separado, como en ClickUp' : 'Cómo se ven las OPs de cada proyecto'));
-    barra.querySelector('#pv-agrupar').onclick = e => this._fpMenu(e.currentTarget, {
+    const ant = u.orden.k === '_cierre' ? 'Cierre de venta' : u.orden.k === '_dibujo' ? 'Inicio de dibujo' : 'No';
+  barra.querySelector('#pv-subt').insertAdjacentHTML('afterend', chip('pv-antig', 'Antigüedad', ant, 'Ver primero los proyectos que llevan más tiempo, sin importar el estado'));
+  barra.querySelector('#pv-antig').onclick = e => this._fpMenu(e.currentTarget, {
+    items: [{ v: 'nombre', t: 'No ordenar por antigüedad' }, { v: '_cierre', t: 'Por cierre de venta' }, { v: '_dibujo', t: 'Por inicio de dibujo' }],
+    sel: [String(u.orden.k).startsWith('_') ? u.orden.k : 'nombre'], ancho: 230,
+    onPick: k => { u.orden = { k, dir: 1 }; if (k !== 'nombre') { u.agrupar = 'estado'; if (u.subtareas === 'separadas') u.subtareas = 'contraidas'; } this._guardarUI(); this.dibujar(); } });
+  barra.querySelector('#pv-agrupar').onclick = e => this._fpMenu(e.currentTarget, {
       items: gcampos.map(c => ({ v: c.k, t: c.t })).concat([{ v: 'ninguno', t: 'Ninguno' }],
         (u.agrupar || 'estado') === 'estado' ? [{ sep: 'Qué estado va arriba' }, { v: '_asc', t: 'Sin asignar arriba' }, { v: '_desc', t: 'Instalación arriba' }] : []),
       sel: [u.agrupar || 'estado', u.gdir === -1 ? '_desc' : '_asc'], ancho: 210,
