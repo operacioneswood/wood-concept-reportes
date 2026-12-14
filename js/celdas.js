@@ -175,6 +175,16 @@
 
   document.addEventListener('click', e => {
     if (e.button !== 0 || !puede()) return;
+    // La bolita de color junto al nombre también cambia el estado
+    const punto = e.target.closest && e.target.closest('.pv-punto');
+    if (punto && V.raiz && V.raiz.contains(punto)) {
+      const fila = punto.closest('tr.pv-fila');
+      const item = fila && itemPorId(fila.dataset.id);
+      if (!item) return;
+      e.preventDefault(); e.stopPropagation();
+      editar(punto, item, { k: 'estado' }).catch(err => ED.aviso(err.message || String(err), true));
+      return;
+    }
     const td = e.target.closest && e.target.closest('td[data-col]');
     if (!td || !V.raiz || !V.raiz.contains(td)) return;
     if (e.target.closest('a, button, input, select, textarea, label')) return;     // enlaces y botones siguen como siempre
