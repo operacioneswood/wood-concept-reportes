@@ -154,6 +154,10 @@
 .pv-tabla thead th.pv-fija { z-index: 4; background: #f4eee5; }
 .pv-tabla th.pv-fija-ultima, .pv-tabla td.pv-fija-ultima { border-right: 1px solid var(--border); box-shadow: 4px 0 6px -4px rgba(0, 0, 0, .22); }
 .pv-fila:hover td.pv-fija { background: #faf8f5; }
+/* un valor largo no debe ensanchar la columna fija: se corta con … (entero al pasar el cursor) */
+.pv-tabla .pv-fija .pv-texto { display: inline-block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 @media (max-width: 760px) {
   html body .pv-tabla.pv-con-fijas .pv-col-nombre { width: 40vw; min-width: 40vw; max-width: 40vw; }
+  html body .pv-tabla.pv-con-fijas .pv-col-nombre .pv-nombre { flex-basis: 90px; }
+  .pv-tabla .pv-fija .pv-texto { max-width: 74px; }
 }
