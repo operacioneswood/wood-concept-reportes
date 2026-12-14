@@ -322,7 +322,8 @@
   V._vSetPref = async function (id, cambios) {
     const nuevo = Object.assign({}, this._vPref(id), cambios, { vista_id: id, usuario_id: this.yo.id });
     if (cambios.predeterminada) {
-      const { error: e0 } = await this.sb.from('vista_usuario').update({ predeterminada: false }).eq('usuario_id', this.yo.id).neq('vista_id', id);
+      const { error: e0 } = await this.sb.from('vista_usuario').update({ predeterminada: false }).eq('usuario_id', this.yo.id)
+        .neq('vista_id', id).in('vista_id', this._v.lista.map(x => x.id));   // solo las de esta bitácora: cada una tiene la suya
       if (e0) throw e0;
       this._v.pref.forEach((p, k) => { if (k !== id) p.predeterminada = false; });
     }
