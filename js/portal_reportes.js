@@ -70,17 +70,17 @@
       V = typeof VistaProyectos !== 'undefined' ? VistaProyectos : null;
       if (V && V.sb) break;
     }
-    if (!V || !V.sb) throw new Error('El portal todavía no está listo. Espera unos segundos y vuelve a sincronizar.');
+    if (!V || !V.sb) throw new Error('La bitácora todavía no está lista. Recarga la página.');
     prog('Leyendo del portal…');
     const { data } = await V.sb.auth.getSession();
-    if (!data || !data.session) throw new Error('Entra primero con Google en la pestaña "Proyectos" y vuelve a sincronizar.');
+    if (!data || !data.session) throw new Error('Entra primero con Google en la pestaña "Proyectos" y vuelve a Reportes.');
     const [rv, ru, rc] = await Promise.all([
       V.sb.rpc('vista_proyectos', { p_con_cerrados: true }),
       V.sb.from('usuarios').select('id, nombre'),
       V.sb.from('campos').select('clave, nombre, tipo, opciones'),
     ]);
     const err = rv.error || ru.error || rc.error;
-    if (err) throw new Error('No se pudo leer el portal: ' + (err.message || err));
+    if (err) throw new Error('No se pudo leer la bitácora: ' + (err.message || err));
     const usuarios = new Map((ru.data || []).map(u => [u.id, u]));
     const campos = new Map((rc.data || []).map(c => [c.clave, c]));
     const d = rv.data || { proyectos: [], ops: [] };
