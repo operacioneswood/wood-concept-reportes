@@ -327,6 +327,7 @@ const VistaProyectos = {
         <div class="pv-menu-cols">
           <button class="pv-btn-sec" id="pv-cols-btn">Columnas ▾</button>
           <div class="pv-cols" id="pv-cols" hidden>
+            <div class="pv-cols-acc"><button type="button" data-cols="ninguna">Quitar todas</button><button type="button" data-cols="todas">Marcar todas</button></div>
             ${PV_COLUMNAS.map(c => `<label><input type="checkbox" data-col="${c.k}" ${this.ui.ocultas.has(c.k) ? '' : 'checked'}> ${this._esc(c.t)}</label>`).join('')}
           </div>
         </div>
@@ -590,13 +591,25 @@ const VistaProyectos = {
     const colsBtn = r.querySelector('#pv-cols-btn');
     const colsMenu = r.querySelector('#pv-cols');
     colsBtn.onclick = e => { e.stopPropagation(); colsMenu.hidden = !colsMenu.hidden; };
-    colsMenu.addEventListener('click', e => e.stopPropagation());
+    // Redibuja dejando el menú abierto y en el mismo punto de la lista
+    const redibujarCols = () => {
+      const y = colsMenu.scrollTop;
+      this._guardarUI(); this.dibujar();
+      const m = this.raiz.querySelector('#pv-cols');
+      m.hidden = false; m.scrollTop = y;
+    };
+    colsMenu.addEventListener('click', e => {
+      e.stopPropagation();
+      const b = e.target.closest('[data-cols]');
+      if (!b) return;
+      PV_COLUMNAS.forEach(c => { if (b.dataset.cols === 'ninguna') this.ui.ocultas.add(c.k); else this.ui.ocultas.delete(c.k); });
+      redibujarCols();
+    });
     colsMenu.addEventListener('change', e => {
       const k = e.target.dataset.col;
       if (!k) return;
       if (e.target.checked) this.ui.ocultas.delete(k); else this.ui.ocultas.add(k);
-      this._guardarUI(); this.dibujar();
-      this.raiz.querySelector('#pv-cols').hidden = false;
+      redibujarCols();
     });
     if (!this._clicFuera) {
       this._clicFuera = true;
