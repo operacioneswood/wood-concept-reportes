@@ -136,7 +136,7 @@
   V._fpOpciones = function (c) {
     if (c.tipo === 'personas') {
       const yo = this.yo;
-      const us = [...this.usuarios.values()].filter(u => u.id !== yo.id)
+      const us = [...this.usuarios.values()].filter(u => u.id !== yo.id && u.activo !== false)
         .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
       return [{ v: '__yo', t: 'Yo', av: { c: yo.color, i: yo.iniciales } },
               ...us.map(u => ({ v: u.id, t: u.nombre, av: { c: u.color, i: u.iniciales } }))];
