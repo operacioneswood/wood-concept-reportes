@@ -10,7 +10,6 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/proyectos.css">
-  <link rel="stylesheet" href="css/simulador.css">
   <link rel="stylesheet" href="css/filtros.css">
   <link rel="stylesheet" href="css/vistas.css">
   <link rel="stylesheet" href="css/ficha.css">
@@ -46,7 +45,7 @@
 
         <div class="upload-header">
           <h1>Wood Concept · Reporte de Diseño</h1>
-          <p>Genera el reporte del mes con los datos de ClickUp</p>
+          <p>Genera el reporte del mes con los datos de la bitácora</p>
         </div>
 
         <div id="error-banner" class="error-banner"></div>
@@ -58,16 +57,16 @@
             <div id="dz-left-api">
               <div class="cu-api-card">
                 <div class="cu-api-icon">🔗</div>
-                <div class="cu-api-title">ClickUp API</div>
-                <div class="cu-api-desc">Carga las tareas activas directamente desde tu lista de ClickUp.</div>
-                <details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px;color:var(--muted)">Ajustes de conexión</summary><label class="cu-api-label" for="cu-api-key">API Token</label>
+                <div class="cu-api-title">Bitácora</div>
+                <div class="cu-api-desc">Lee los proyectos y OPs de la bitácora, que se mantiene al día con ClickUp.</div>
+                <details style="display:none"><summary style="cursor:pointer;font-size:12px;color:var(--muted)">Ajustes de conexión</summary><label class="cu-api-label" for="cu-api-key">API Token</label>
                 <input type="text" id="cu-api-key" class="cu-list-input" placeholder="pk_xxxxxxxxxxxxxxxx" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore style="-webkit-text-security:disc">
                 <label class="cu-api-label" for="cu-list-id">ID — lista, carpeta o espacio</label>
                 <input type="text" id="cu-list-id" class="cu-list-input" placeholder="ej. 901234567890" autocomplete="off" data-lpignore="true" data-1p-ignore>
                 <div class="cu-list-hint">Acepta cualquier ID de ClickUp. En la app: clic derecho sobre el espacio, carpeta o lista → <b>Copiar enlace</b> → el ID es el número al final.</div></details>
                 <div style="display:flex;gap:8px;margin-top:10px">
                   <button class="btn-primary cu-sync-btn" id="cu-sync-btn">↻ Sincronizar</button>
-                  <button class="btn-secondary" id="cu-force-btn" title="Ignorar caché y sincronizar desde ClickUp">🔄 Forzar</button>
+                  <button class="btn-secondary" id="cu-force-btn" title="Volver a leer la bitácora">🔄 Forzar</button>
                 </div>
                 <div id="cu-sync-status" class="cu-sync-status"></div>
               </div>
@@ -275,8 +274,6 @@
   <!-- Pestaña Proyectos: lee la base del portal (Supabase) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/proyectos.js"></script>
-  <!-- Modo simulador (practicar cambios sin afectar nada real) -->
-  <script src="js/simulador.js"></script>
   <script src="js/filtros.js"></script>
   <script src="js/vistas.js"></script>
   <script src="js/ajustes.js"></script>
