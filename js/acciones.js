@@ -179,7 +179,7 @@
         + '<p class="pa-nota" style="margin-top:0">' + (esOp
           ? 'Se borra la OP con sus comentarios, adjuntos e historial.'
           : 'Se borra el proyecto' + (nOps ? ' <b>y sus ' + nOps + ' OP' + (nOps === 1 ? '' : 's') + '</b>' : '') + ', con sus comentarios, adjuntos, cotizaciones e historial.')
-        + ' <b>No se puede deshacer.</b></p>'
+        + ' Si está en ClickUp, <b>también se borra allá</b>. <b>No se puede deshacer desde la bitácora.</b></p>'
         + '<div class="pa-aviso">Si solo se canceló, es mejor cambiar su estado a <b>cancelado</b>: así queda el registro y se puede volver a abrir.</div>',
       onOk: async () => {
         const r = await V.sb.rpc('borrar_item', { p_id: it.id });
