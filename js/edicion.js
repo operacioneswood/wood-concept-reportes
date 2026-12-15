@@ -288,7 +288,7 @@
       { v: 'fijar', h: V._fijas().includes(k) ? '📌 Soltar columna' : '📌 Fijar columna' },
       { v: 'ocultar', h: '🙈 Ocultar columna' },
     ], v => {
-      if (v === 'asc' || v === 'desc') { V.ui.orden = { k, dir: v === 'asc' ? 1 : -1 }; V._guardarUI(); V.dibujar(); }
+      if (v === 'asc' || v === 'desc') { V.ui.orden = { k, dir: v === 'asc' ? 1 : -1, manual: true }; V._guardarUI(); V.dibujar(); }
       else if (v === 'fijar') { V._alternarFija(k); V._guardarUI(); V.dibujar(); }
       else if (v === 'editar') abrir({ campo: k });
       else if (v === 'ocultar') { V.ui.ocultas.add(k); V._guardarUI(); V.dibujar(); }
