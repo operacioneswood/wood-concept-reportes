@@ -395,7 +395,7 @@
       ok: 'Sí, borrar',
       peligro: true,
       html: '<p style="margin:0 0 8px">Se borra' + (lista.length === 1 ? '' : 'n') + ' ' + partes.join(' y ') + ', con sus comentarios, adjuntos, cotizaciones e historial. <b>No se puede deshacer.</b></p>'
-        + '<div class="ps-aviso">Si solo se cancelaron, es mejor cambiar su estado a <b>cancelado</b>: así queda el registro y se puede volver a abrir. Lo que viene de ClickUp todavía no se puede borrar aquí.</div>',
+        + '<div class="ps-aviso">Si solo se cancelaron, es mejor cambiar su estado a <b>cancelado</b>: así queda el registro y se puede volver a abrir. Lo que esté en ClickUp <b>también se borra allá</b>.</div>',
       onOk: () => {
         const orden = ops.concat(proys);                      // primero las OPs, luego los proyectos
         setTimeout(() => aplicar('Borrar', orden, async it => {
