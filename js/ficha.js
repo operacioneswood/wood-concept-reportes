@@ -38,7 +38,7 @@
       sb.from('actividad').select('*').eq('item_id', id).order('creado_en').order('id'),
       sb.from('adjuntos').select('*').eq('item_id', id).order('subido_en'),
       sb.from('seguidores').select('usuario_id').eq('item_id', id),
-      sb.from('items').select('id,tipo,nombre,estado,prioridad,fecha_limite').eq('padre_id', id).order('nombre'),
+      sb.from('items').select('id,tipo,nombre,estado,prioridad,fecha_limite,valores').eq('padre_id', id).order('nombre'),
       sb.from('campos').select('clave,nombre,tipo,opciones,config,area,aplica,orden,activo').eq('activo', true).order('orden'),
       sb.from('estados').select('aplica,clave,nombre,color,orden,tipo,activo,etapa').order('orden'),
       sb.from('config').select('valor').eq('clave', 'portal_oficial').maybeSingle(),
@@ -46,6 +46,10 @@
     const [it, asg, com, act, adj, seg, sub, camp, est, cfg] = r;
     const err = [it, asg, com, act, adj, seg, sub, camp, est].find(x => x.error);
     if (err) throw err.error;
+    if (sub.data) {                                  // las OPs, por NO. OP (01, 02, 03…); sin número, al final
+      const nOp = x => String((x.valores && x.valores.no_op) || '').trim();
+      sub.data.sort((a, b) => (!nOp(a) !== !nOp(b) ? (nOp(a) ? -1 : 1) : nOp(a).localeCompare(nOp(b), 'es', { numeric: true })));
+    }
     if (!it.data) throw new Error('No se encontró el ítem o no tienes acceso.');
     let padre = null;
     if (it.data.padre_id) {
