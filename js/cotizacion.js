@@ -1,14 +1,15 @@
 // ─────────────────────────────────────────────────────────────
 // js/cotizacion.js — Crear el proyecto de Ventas desde el PDF de la cotización.
 //
-// 1) Lee el PDF en el navegador (el archivo no sale de tu computadora hasta
-//    que confirmas): cliente, N.º de cotización, fecha, dirección, correo y
-//    cada ítem con su precio.
+// 1) Lee el PDF en el navegador (el archivo NUNCA sale de tu computadora y NO
+//    se guarda en ningún lado, por privacidad de los precios): cliente, N.º de
+//    cotización, fecha, dirección, correo y cada ítem con su precio.
 // 2) Calcula el NIVEL de cada ítem con la tabla de rangos de precio
 //    (portal.config → rangos_nivel) y propone el ACABADO con lo que dice la
 //    descripción ("MUF con chapa de madera, acabado natural mate").
 // 3) Muestra todo para revisar y corregir. Al confirmar, crea el proyecto y
-//    sus OPs de una vez, y guarda el PDF dentro del proyecto.
+//    sus OPs de una vez. Los precios solo se usan para calcular el nivel: no se
+//    guardan (solo queda el nivel) y el archivo se descarta.
 //
 // Este archivo también se puede cargar solo (sin la bitácora) para probar el
 // lector: window.WCCotizacion.leerPDF(arrayBuffer).
@@ -479,7 +480,7 @@
       + '<label class="cz-drop"><input type="file" id="cz-file" accept="application/pdf,.pdf,.xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>'
       + '<b>Arrastra aquí la cotización (PDF o Excel)</b><span>o haz clic para elegirla</span></label>'
       + (msg ? '<p class="cz-msg' + (err ? ' err' : '') + '">' + esc(msg) + '</p>' : '')
-      + '<p class="cz-ayuda">Leo el archivo en tu computadora y saco el cliente, el número, la fecha y cada ítem con su precio. Antes de crear nada tú lo revisas y lo corriges.</p>'
+      + '<p class="cz-ayuda">Leo el archivo en tu computadora y saco el cliente, el número, la fecha y cada ítem con su precio. El archivo no se sube ni se guarda en ningún lado, y los precios tampoco: solo queda el nivel de cada OP. Antes de crear nada tú lo revisas y lo corriges.</p>'
       + '<p class="cz-ayuda"><a href="#" data-cz="manual">Prefiero llenarlo a mano</a></p></div>'
       + '<div class="pv-modal-pie"><button class="pv-btn-sec" data-cz="cerrar">Cancelar</button></div>';
   }
@@ -505,10 +506,10 @@
       cierre: d && d.fecha ? d.fecha : '', entrega: '', prioridad: '', coment: '', nombre: '', nombreManual: false,
     };
     p.nombre = compNombre(p);
-    // El Excel no se guarda en el proyecto (trae la hoja APU con los costos): solo se lee. El PDF sí se guarda.
+    // Privacidad: NINGÚN archivo de cotización se guarda (ni PDF ni Excel): solo se lee aquí y se descarta.
     S.excel = !!(d && d.fuente === 'excel');
     S.fuente = f ? f.name : null;
-    S.arch = f && !S.excel ? f : null; S.paginas = d ? d.paginas : 0; S.datos = d; S.p = p;
+    S.arch = null; S.paginas = d ? d.paginas : 0; S.datos = d; S.p = p;
     // El N.º de OP sigue la posición del ítem en la cotización (25294-01, -02…); se puede cambiar
     S.ops = d ? d.items.map(i => ({ inc: true, sfx: '', sfxManual: false, cant: i.cantidad || 1, nombre: i.nombre, monto: i.total == null ? '' : i.total, nivel: nivelCalc(base(i.total, i.cantidad || 1)), nivelManual: false, acabado: i.acabado || '' }))
               : [{ inc: true, sfx: '', sfxManual: false, cant: 1, nombre: '', monto: '', nivel: '', nivelManual: false, acabado: '', manual: true }];
@@ -539,9 +540,7 @@
     caja().innerHTML = '<h3>Nueva cotización</h3><div class="cz-cuerpo">'
       + (!oficial ? '<div class="cz-prueba">Modo prueba: ClickUp sigue siendo el sistema oficial, así que lo que crees aquí no llega a ClickUp. Úsalo para probar; después un administrador lo puede borrar.</div>' : '')
       + '<span class="cz-chip">' + (S.fuente ? (S.excel ? '📊 ' : '📄 ') + esc(S.fuente) + (S.paginas ? (S.excel ? ' · ' + S.paginas + ' hoja' + (S.paginas === 1 ? '' : 's') : ' · ' + S.paginas + ' pág.') : '') : 'Sin archivo · llenado a mano') + '</span>'
-      + (S.excel && S.arch ? '<span class="cz-chip">📎 Se guardará el PDF: ' + esc(S.arch.name) + '</span>' : '')
-      + (S.arch ? '' : '<label class="cz-chip" style="cursor:pointer">＋ Adjuntar el PDF para guardarlo en el proyecto<input type="file" id="cz-file-adj" accept="application/pdf,.pdf" hidden></label>')
-      + (S.excel ? '<div class="cz-prueba" style="margin-top:0">El Excel solo se lee: no se guarda en el proyecto porque trae la hoja APU con los costos. Adjunta el PDF si quieres guardar la cotización.</div>' : '')
+      + '<span class="cz-chip">🔒 El archivo no se guarda: los precios solo se usan aquí para calcular el nivel</span>'
       + avisos
       + '<div id="cz-destino"></div>'
       + '<div class="cz-sec">Proyecto</div><div class="cz-grid" id="cz-proy">'
@@ -694,7 +693,6 @@
   async function alCambiar(e) {
     const t = e.target;
     if (t.id === 'cz-file') { if (t.files[0]) leer(t.files[0]); return; }
-    if (t.id === 'cz-file-adj') { if (t.files[0]) { S.arch = t.files[0]; pintarFormConservando(); } return; }
     if (t.dataset && t.dataset.p === 'prioridad') { S.p.prioridad = t.value; return; }
     if (t.dataset && t.dataset.p) { S.p[t.dataset.p] = t.value; return; }
     if (t.dataset && t.dataset.f === 'inc') { S.ops[+t.closest('tr').dataset.i].inc = t.checked; refrescar(); return; }
@@ -772,27 +770,12 @@
       return err(/crear_desde_cotizacion/.test(m) && /(not find|schema cache|does not exist)/i.test(m)
         ? 'Falta correr 18_cotizaciones.sql en Supabase (el administrador de la base).' : m);
     }
-    let aviso = '';
-    if (S.arch) {
-      boton.textContent = 'Guardando el PDF…';
-      try { await guardarPDF(res); }
-      catch (e) { aviso = ' Pero no pude guardar el PDF (' + ((e && e.message) || e) + '): súbelo desde la ficha del proyecto.'; }
-    }
+    const aviso = '';
     const n = (res.ops || []).length;
     cerrar(true);
     V._toast((res.nuevo ? 'Proyecto creado' : 'OPs agregadas') + ' con ' + n + ' OP' + (n === 1 ? '' : 's') + '.' + aviso, !!aviso);
     try { V.cargar(); } catch (e) { /* se actualiza solo */ }
     if (typeof V.abrirFicha === 'function') { try { V.abrirFicha(res.proyecto_id); } catch (e) { /* sin ficha */ } }
-  }
-
-  async function guardarPDF(res) {
-    const f = S.arch, bucket = V.sb.storage.from('portal-adjuntos');
-    const ruta = res.proyecto_id + '/' + Date.now() + '-' + slugArchivo(f.name);
-    const s = await bucket.upload(ruta, f, { contentType: 'application/pdf', upsert: false });
-    if (s.error) throw new Error(s.error.message);
-    const a = await V.sb.from('adjuntos').insert({ item_id: res.proyecto_id, nombre: f.name, ruta, tipo_mime: 'application/pdf', tamano: f.size, subido_por: V.yo.id }).select('id').single();
-    if (a.error) { await bucket.remove([ruta]); throw new Error(a.error.message); }
-    await V.sb.from('cotizaciones').update({ adjunto_id: a.data.id }).eq('id', res.cotizacion_id);
   }
 
   window.WCCotizacion.abrir = abrir;
