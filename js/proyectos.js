@@ -624,18 +624,23 @@ const VistaProyectos = {
   },
 
   // Con los proyectos ordenados por nombre, las OPs van por NO. OP (01, 02, 03…)
+  // Las OPs de un proyecto van siempre por NO. OP (01, 02, 03…), sea cual sea el orden de los proyectos,
+  // salvo que la persona le dé clic a una columna para ordenar (orden.manual); ahí el NO. OP desempata.
   _ordenarOps(ops) {
-    if (this.ui.orden.k !== 'nombre' && !this.ui.orden.k.startsWith('_')) return this._ordenar(ops);
     const num = it => String(it.valores?.no_op ?? '').trim();
     const texto = (x, y) => x.localeCompare(y, 'es', { numeric: true });
-    return ops.slice().sort((a, b) => {
+    const porNumero = (a, b) => {
       const x = num(a), y = num(b);
       if (!x !== !y) return x ? -1 : 1;   // sin número, al final
       return texto(x, y) || texto(this._norm(a.nombre), this._norm(b.nombre));
-    });
+    };
+    const o = this.ui.orden;
+    if (o.manual && o.k !== 'nombre' && !o.k.startsWith('_')) return this._ordenar(ops, porNumero);
+    return ops.slice().sort(porNumero);
   },
 
-  _ordenar(items) {
+  _ordenar(items, desempate) {
+    const empate = desempate || ((a, b) => this._norm(a.nombre).localeCompare(this._norm(b.nombre), 'es', { numeric: true }));
     const { k, dir } = this.ui.orden;
     const col = PV_COLUMNAS.find(c => c.k === k);
     const clave = it => {
@@ -659,11 +664,11 @@ const VistaProyectos = {
     };
     return items.slice().sort((a, b) => {
       const x = clave(a), y = clave(b);
-      if (x == null && y == null) return this._norm(a.nombre).localeCompare(this._norm(b.nombre), 'es', { numeric: true });
+      if (x == null && y == null) return empate(a, b);
       if (x == null) return 1;          // vacíos siempre al final
       if (y == null) return -1;
       const r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'es', { numeric: true });
-      return r * dir || this._norm(a.nombre).localeCompare(this._norm(b.nombre), 'es', { numeric: true });
+      return r * dir || empate(a, b);
     });
   },
 
@@ -762,7 +767,7 @@ const VistaProyectos = {
       if (th) {
         const k = th.dataset.orden;
         const o = this.ui.orden;
-        this.ui.orden = o.k === k ? { k, dir: -o.dir } : { k, dir: 1 };
+        this.ui.orden = o.k === k ? { k, dir: -o.dir, manual: true } : { k, dir: 1, manual: true };
         this._guardarUI(); this.dibujar();
       }
     });
