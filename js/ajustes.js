@@ -57,7 +57,7 @@
         continue;
       }
       const area = c.area || 'todas';
-      if (!TM[c.tipo] || !(area === 'todas' || area === PV_CONFIG.bitacora)) continue;
+      if (!TM[c.tipo] || !(area === 'todas' || area === PV_CONFIG.bitacora || c.tipo === 'fecha')) continue;   // las fechas de cualquier área se pueden mostrar como columna (apagadas de entrada)
       PV_COLUMNAS.push({ k: c.clave, t: c.nombre || c.clave, tipo: TM[c.tipo] });
       if (!vistos.has(c.clave) && V.ui) { V.ui.ocultas.add(c.clave); nuevos = true; }   // apagada de entrada
       vistos.add(c.clave);
