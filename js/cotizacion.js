@@ -1,6 +1,10 @@
 // ─────────────────────────────────────────────────────────────
 // js/cotizacion.js — Crear el proyecto de Ventas desde el PDF de la cotización.
 //
+// 4) Con el mismo PDF arma el "PDF de producción": sin precios y con el N.º de
+//    OP donde estaba la cantidad. Sale como imagen, así los precios no quedan
+//    escondidos debajo. Se descarga en la computadora; tampoco se sube.
+//
 // 1) Lee el PDF en el navegador (el archivo NUNCA sale de tu computadora y NO
 //    se guarda en ningún lado, por privacidad de los precios): cliente, N.º de
 //    cotización, fecha, dirección, correo y cada ítem con su precio.
@@ -141,6 +145,7 @@
         total: mejor ? mejor.total : null,
         cantidad: mejor && mejor.unit ? Math.max(1, Math.round(mejor.total / mejor.unit)) : 1,
         pagina: P.n,
+        y: t.y,
       };
     });
   }
@@ -339,7 +344,139 @@
     return /\.xls[xm]?$/i.test(f.name) ? leerExcel(buf, f.name) : leerPDF(buf, f.name);
   }
 
-  window.WCCotizacion = { leerPDF, leerExcel, leerArchivo, nivelPorMonto, acabadoDe, arquitectoDe, fechaDe, RANGOS_BASE };
+  // ── El PDF de producción ──────────────────────────────────
+
+  const PDFLIB = 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+  let pdflibP = null;
+  function cargarPdflib() {
+    if (window.PDFLib) return Promise.resolve(window.PDFLib);
+    if (pdflibP) return pdflibP;
+    pdflibP = new Promise((ok, mal) => {
+      const s = document.createElement('script');
+      s.src = PDFLIB;
+      s.onload = () => ok(window.PDFLib);
+      s.onerror = () => { pdflibP = null; mal(new Error('No se pudo cargar el generador de PDF. Revisa el internet.')); };
+      document.head.appendChild(s);
+    });
+    return pdflibP;
+  }
+
+  // marcas: [{ pagina, y, grupo, texto }] una por ítem del PDF. Los ítems con el mismo grupo son una sola OP;
+  // texto = lo que se escribe en la celda de la cantidad ('' = se deja en blanco).
+  async function pdfProduccion(buffer, marcas) {
+    const [lib, PL] = await Promise.all([cargarPdfjs(), cargarPdflib()]);
+    const pdf = await lib.getDocument({ data: new Uint8Array(buffer.slice(0)) }).promise;
+    const doc = await PL.PDFDocument.create();
+    const Z = 2.5, avisos = [], imagenes = [];
+
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const p = await pdf.getPage(n);
+      const v1 = p.getViewport({ scale: 1 }), vp = p.getViewport({ scale: Z });
+      const c = document.createElement('canvas');
+      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      await p.render({ canvasContext: g, viewport: vp, intent: 'print' }).promise;
+      const px = g.getImageData(0, 0, c.width, c.height).data;
+      const oscuro = (x, y) => { const i = (y * c.width + x) * 4; return px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11 < 150; };
+
+      const tc = await p.getTextContent();
+      const toks = tc.items.filter(i => i.str && i.str.trim() !== '')
+        .map(i => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width, h: i.height || Math.abs(i.transform[3]) || 8 }));
+      const W = v1.width;
+
+      // 1. Dónde hay precios
+      const tapar = new Set();
+      const soloPrecio = /^(\s|USD|US|\$|B\/\.|[\d.,()\-])+$/i;
+      const huelePrecio = /(USD|US\$|\$|B\/\.)\s*\d|\b\d{1,3}(,\d{3})+(\.\d+)?\b/i;
+      for (const l of lineas(toks.filter(k => k.x >= 0.64 * W))) {
+        const conMoneda = /USD|\$|B\/\./.test(l.txt);
+        for (const k of l.t) {
+          if ((conMoneda && soloPrecio.test(k.s)) || huelePrecio.test(k.s)) tapar.add(k);
+        }
+      }
+      for (const k of toks) {
+        if (tapar.has(k)) continue;
+        if (/(USD|US\$|B\/\.)\s*\d/i.test(k.s)) avisos.push('Página ' + n + ': hay un monto escrito fuera de la columna de precios ("' + k.s.trim().slice(0, 70) + '"). Lo tapé completo; revisa que no falte texto.');
+        if (/(USD|US\$|B\/\.)\s*\d/i.test(k.s)) tapar.add(k);
+      }
+
+      // 2. Las celdas de la columna de cantidad (se buscan sus bordes en el dibujo)
+      const celdaEn = (cx, cy) => {
+        const media = Math.round(11 * Z);
+        const rayaH = y => { let d = 0; for (let x = cx - media; x <= cx + media; x++) if (oscuro(x, y)) d++; return d >= (2 * media + 1) * 0.92; };
+        let t = cy; while (t > 0 && !rayaH(t)) t--;
+        let b = cy; while (b < c.height - 1 && !rayaH(b)) b++;
+        if (t <= 0 || b >= c.height - 1 || b - t < 8) return null;
+        const rayaV = x => { let d = 0, N = 0; for (let y = t + 3; y <= b - 3; y++) { N++; if (oscuro(x, y)) d++; } return N > 0 && d >= N * 0.92; };
+        let l = cx; while (l > 0 && !rayaV(l)) l--;
+        let r = cx; while (r < c.width - 1 && !rayaV(r)) r++;
+        if (l <= 0 || r >= c.width - 1 || r - l > c.width * 0.2) return null;
+        return { t, b, l, r };
+      };
+      const cants = toks.filter(k => /^\s*\d{1,3}\s*$/.test(k.s) && k.x + k.w / 2 < 0.19 * W).map(k => {
+        const [vx, vy] = vp.convertToViewportPoint(k.x + k.w / 2, k.y + k.h * 0.35);
+        return { k, celda: celdaEn(Math.round(vx), Math.round(vy)) };
+      }).filter(q => q.celda);
+
+      const enPagina = [];
+      for (const m of marcas.filter(m => m.pagina === n)) {
+        const ty = vp.convertToViewportPoint(0, m.y + 3)[1];
+        let q = cants.find(q => ty > q.celda.t && ty < q.celda.b);
+        if (!q && cants.length) {
+          const ref = cants[0].celda, celda = celdaEn(Math.round((ref.l + ref.r) / 2), Math.round(ty));
+          if (celda) q = { k: cants[0].k, celda };
+        }
+        if (!q) { avisos.push('Página ' + n + ': no encontré la casilla para escribir ' + (m.texto || 'un ítem') + '.'); continue; }
+        enPagina.push({ grupo: m.grupo, texto: m.texto, celda: q.celda, fs: q.k.h });
+      }
+
+      // 3. Tapar precios
+      g.fillStyle = '#fff';
+      for (const k of tapar) {
+        const [x0, y0] = vp.convertToViewportPoint(k.x - 0.8, k.y + k.h * 1.0);
+        const [x1, y1] = vp.convertToViewportPoint(k.x + k.w + 0.8, k.y - k.h * 0.28);
+        const X0 = Math.max(0, Math.floor(x0)), X1 = Math.min(c.width - 1, Math.ceil(x1));
+        let Y0 = Math.floor(y0), Y1 = Math.ceil(y1);
+        // sin comerse las rayas de la tabla: el tapado se detiene en la primera raya hacia arriba y hacia abajo
+        const esRaya = y => { let d = 0; for (let x = X0; x <= X1; x++) if (oscuro(x, y)) d++; return d >= (X1 - X0 + 1) * 0.97; };
+        const medio = Math.round((Y0 + Y1) / 2);
+        for (let y = medio; y >= Y0; y--) if (esRaya(y)) { Y0 = y + 1; break; }
+        for (let y = medio; y <= Y1; y++) if (esRaya(y)) { Y1 = y; break; }
+        g.fillRect(X0, Y0, X1 - X0, Y1 - Y0);
+      }
+
+      // 4. Escribir las OPs. Si dos ítems de la misma OP están seguidos, sus celdas se vuelven una.
+      enPagina.sort((a, b) => a.celda.t - b.celda.t);
+      const tramos = [];
+      for (const e of enPagina) {
+        const u = tramos[tramos.length - 1];
+        if (u && u.grupo === e.grupo && e.celda.t - u.b < 4 * Z) u.b = e.celda.b;
+        else tramos.push({ grupo: e.grupo, texto: e.texto, fs: e.fs, t: e.celda.t, b: e.celda.b, l: e.celda.l, r: e.celda.r });
+      }
+      for (const u of tramos) {
+        g.fillStyle = '#fff';
+        g.fillRect(u.l + 1, u.t + 1, u.r - u.l - 1, u.b - u.t - 1);
+        if (!u.texto) continue;
+        let fs = Math.max(u.fs, 6) * Z;
+        const fuente = () => fs + 'px Calibri, Carlito, "Segoe UI", Arial, sans-serif';
+        g.font = fuente();
+        const ancho = g.measureText(u.texto).width, max = (u.r - u.l) * 0.88;
+        if (ancho > max) { fs = fs * max / ancho; g.font = fuente(); }
+        g.fillStyle = '#000'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(u.texto, (u.l + u.r) / 2, (u.t + u.b) / 2);
+      }
+
+      const url = c.toDataURL('image/jpeg', 0.9);
+      imagenes.push(url);
+      const pag = doc.addPage([v1.width, v1.height]);
+      pag.drawImage(await doc.embedJpg(url), { x: 0, y: 0, width: v1.width, height: v1.height });
+      c.width = c.height = 0;
+    }
+    return { bytes: await doc.save(), imagenes, avisos };
+  }
+
+  window.WCCotizacion = { leerPDF, leerExcel, leerArchivo, nivelPorMonto, acabadoDe, arquitectoDe, fechaDe, pdfProduccion, RANGOS_BASE };
 
   // ─────────────────────────────────────────────────────────────
   // La pantalla (solo en la bitácora de Ventas)
@@ -376,14 +513,29 @@
   const nivelCalc = m => (m === '' || m == null || isNaN(m)) ? '' : nivelPorMonto(Number(m), cfgNivel);
   // El nivel sale del precio de UNA unidad: si la línea trae varias (p. ej. 2 puertas), se divide el total entre la cantidad
   const base = (monto, cant) => (monto === '' || monto == null || isNaN(monto)) ? '' : (Number(cant) > 1 ? Number(monto) / Number(cant) : Number(monto));
-  const nivelOP = o => nivelCalc(base(o.monto, o.cant));
+  let uidN = 0;
+  const juntasDe = o => (S ? S.ops.filter(x => x.inc && x.con === o.uid) : []);
+  const baseOP = o => {
+    const partes = [o].concat(juntasDe(o)).map(x => base(x.monto, x.cant)).filter(v => v !== '');
+    return partes.length ? partes.reduce((s, v) => s + v, 0) : '';
+  };
+  const nivelOP = o => nivelCalc(baseOP(o));
 
   // ── Estilo ──────────────────────────────────────────────
   const st = document.createElement('style');
   st.textContent = [
     '.cz-nueva { background: var(--text, #2b2622); color: #fff; border-color: transparent; font-weight: 600; }',
     '.cz-nueva:hover { background: #4a413a; }',
-    '.cz-modal .pv-modal-c { width: min(1060px, 96vw); max-height: 92vh; display: flex; flex-direction: column; }',
+    '.cz-modal .pv-modal-c { width: min(1220px, 97vw); max-height: 92vh; display: flex; flex-direction: column; }',
+    '.cz-tabla .cz-con { width: 150px; }',
+    '.cz-tabla tr.junta td { background: #f6f1e8; } .cz-tabla tr.junta [data-f="nombre"] { padding-left: 22px; }',
+    '.cz-tabla .pf-in:disabled { opacity: .55; }',
+    '.cz-prev { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: rgba(30, 26, 22, .72); padding: 18px; }',
+    '.cz-prev-c { flex: 1; min-height: 0; width: min(900px, 100%); margin: 0 auto; background: #fff; border-radius: 14px; display: flex; flex-direction: column; overflow: hidden; }',
+    '.cz-prev-h { padding: 12px 16px; border-bottom: 1px solid #ece5da; line-height: 1.45; } .cz-prev-h b { display: block; }',
+    '.cz-prev-p { flex: 1; min-height: 0; overflow: auto; background: #e9e4dc; padding: 12px; }',
+    '.cz-prev-p img { display: block; width: 100%; margin: 0 auto 12px; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, .18); }',
+    '.cz-prev-f { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid #ece5da; }',
     '.cz-cuerpo { overflow: auto; flex: 1; padding: 0 4px 4px 0; }',
     '.cz-drop { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 38px 16px; border: 2px dashed var(--border, #d8cfc2); border-radius: 14px; cursor: pointer; text-align: center; }',
     '.cz-drop:hover, .cz-drop.sobre { border-color: var(--text, #2b2622); background: #faf7f2; }',
@@ -490,7 +642,10 @@
     if (f.size > 30 * 1024 * 1024) { pintarArchivo('El archivo pesa más de 30 MB.', true); return; }
     caja().querySelector('.cz-cuerpo').innerHTML = '<p class="cz-leyendo">Leyendo la cotización…</p>';
     try {
-      armar(await leerArchivo(f), f);
+      const buf = /\.pdf$/i.test(f.name) || f.type === 'application/pdf' ? await f.arrayBuffer() : null;
+      const d = await leerArchivo(f);
+      S.buf = buf;          // solo en memoria, para armar el PDF de producción
+      armar(d, f);
     } catch (e) {
       console.warn('cotizacion:', e);
       pintarArchivo((e && e.message) || String(e), true);
@@ -511,7 +666,8 @@
     S.fuente = f ? f.name : null;
     S.arch = null; S.paginas = d ? d.paginas : 0; S.datos = d; S.p = p;
     // El N.º de OP sigue la posición del ítem en la cotización (25294-01, -02…); se puede cambiar
-    S.ops = d ? d.items.map(i => ({ inc: true, sfx: '', sfxManual: false, cant: i.cantidad || 1, nombre: i.nombre, monto: i.total == null ? '' : i.total, nivel: nivelCalc(base(i.total, i.cantidad || 1)), nivelManual: false, acabado: i.acabado || '' }))
+    if (!d) S.buf = null;
+    S.ops = d ? d.items.map(i => ({ inc: true, sfx: '', sfxManual: false, pag: i.pagina, y: i.y, cant: i.cantidad || 1, nombre: i.nombre, monto: i.total == null ? '' : i.total, nivel: nivelCalc(base(i.total, i.cantidad || 1)), nivelManual: false, acabado: i.acabado || '' }))
               : [{ inc: true, sfx: '', sfxManual: false, cant: 1, nombre: '', monto: '', nivel: '', nivelManual: false, acabado: '', manual: true }];
     pintarForm();
     buscar();
@@ -522,6 +678,8 @@
   function inp(k, attrs) { return '<input class="pf-in" type="text" data-p="' + k + '" value="' + esc(S.p[k]) + '" autocomplete="off" ' + (attrs || '') + '>'; }
 
   function filaOP(o, i) {
+    if (!o.uid) o.uid = 'op' + (++uidN);
+    if (o.con === undefined) o.con = '';
     return '<tr data-i="' + i + '"' + (o.inc ? '' : ' class="off"') + '>'
       + '<td><input type="checkbox" data-f="inc"' + (o.inc ? ' checked' : '') + ' title="Crear esta OP"></td>'
       + '<td class="cz-noop"><span class="cz-pre"></span><input class="pf-in cz-sfx" type="text" data-f="sfx" value="' + esc(o.sfx) + '" maxlength="4" autocomplete="off" title="Se numera solo en orden. Si juntas OPs (desmarcas una), las siguientes se recorren. Si escribes un número, se respeta y la cuenta sigue desde ahí; borra el número para volver a numerar solo."></td>'
@@ -530,6 +688,7 @@
       + '<td><input class="pf-in cz-num" type="number" min="0" step="any" data-f="monto" value="' + esc(o.monto) + '"></td>'
       + '<td><input class="pf-in cz-niv" type="number" min="0" step="0.5" data-f="nivel" value="' + esc(o.nivel) + '" title="Sale de la tabla de rangos; puedes cambiarlo"><span class="cz-warn" hidden title="Pasa del tope de la tabla de rangos: se puso el nivel más alto">⚠</span></td>'
       + '<td><input class="pf-in" type="text" data-f="acabado" value="' + esc(o.acabado) + '" autocomplete="off"></td>'
+      + '<td><select class="pf-in cz-con" data-f="con" title="Para que este ítem quede dentro de otra OP, elige cuál"></select></td>'
       + '<td>' + (o.manual ? '<button type="button" class="cz-x" data-cz="quitar" title="Quitar esta fila">✕</button>' : '') + '</td></tr>';
   }
 
@@ -555,11 +714,13 @@
       + lab('Nombre del proyecto <small>se arma solo: CLIENTE / N.º / Arquitecto; puedes cambiarlo</small>', inp('nombre'), 'cz-3 cz-solo-nuevo')
       + '</div>'
       + '<div class="cz-sec">OPs de la cotización <small>una por ítem; el nivel sale del precio de una unidad (si hay varias, se divide entre la cantidad) y el acabado de la descripción</small></div>'
-      + '<div class="cz-tabla-w"><table class="cz-tabla"><thead><tr><th></th><th>N.º OP</th><th>Nombre de la OP</th><th>Cant.</th><th>Monto USD <small>(total de la línea)</small></th><th>Nivel</th><th>Acabado</th><th></th></tr></thead><tbody id="cz-ops">'
+      + '<div class="cz-tabla-w"><table class="cz-tabla"><thead><tr><th></th><th>N.º OP</th><th>Nombre de la OP</th><th>Cant.</th><th>Monto USD <small>(total de la línea)</small></th><th>Nivel</th><th>Acabado</th><th>Juntar con</th><th></th></tr></thead><tbody id="cz-ops">'
       + S.ops.map(filaOP).join('') + '</tbody></table></div>'
       + '<p style="margin:10px 0 0"><button type="button" class="pv-btn-sec" data-cz="agregar">＋ Agregar OP</button><span class="cz-resumen" id="cz-resumen"></span></p>'
       + '</div>'
-      + '<div class="pv-modal-pie"><span class="cz-err" id="cz-err"></span><button class="pv-btn-sec" data-cz="cerrar">Cancelar</button><button class="pv-m-ok" data-cz="crear" id="cz-crear">Crear</button></div>';
+      + '<div class="pv-modal-pie"><span class="cz-err" id="cz-err"></span><button class="pv-btn-sec" data-cz="cerrar">Cancelar</button>'
+      + (S.buf ? '<button class="pv-btn-sec" data-cz="pdf" id="cz-pdf" title="Ver el PDF sin precios y con los números de OP">👁 PDF de producción</button>' : '')
+      + '<button class="pv-m-ok" data-cz="crear" id="cz-crear">Crear</button></div>';
     caja().querySelector('select[data-p="prioridad"]').value = S.p.prioridad;
     refrescar();
     pintarDestino();
@@ -572,28 +733,49 @@
     const filas = host.querySelectorAll('#cz-ops tr');
     // Los N.º de OP se numeran solos en orden entre las OPs que se van a crear: si una se junta con otra
     // (se desmarca), las siguientes se recorren. Un número escrito a mano se respeta y la cuenta sigue desde ahí.
+    // Un ítem solo puede estar junto a una OP que exista, se vaya a crear y no esté a su vez junta con otra
+    S.ops.forEach(o => {
+      if (!o.con) return;
+      const c = S.ops.find(x => x.uid === o.con);
+      if (!o.inc || !c || c === o || !c.inc || c.con) o.con = '';
+    });
     let cuenta = 0;
     S.ops.forEach(o => {
-      if (!o.inc) return;
+      if (!o.inc || o.con) return;
       if (o.sfxManual && String(o.sfx).trim() !== '') { const k = parseInt(o.sfx, 10); cuenta = isNaN(k) ? cuenta + 1 : k; }
       else { cuenta++; o.sfx = String(cuenta).padStart(2, '0'); }
     });
+    const cabezas = S.ops.filter(o => o.inc && !o.con);
     S.ops.forEach((o, i) => {
       const tr = filas[i]; if (!tr) return;
       tr.classList.toggle('off', !o.inc);
-      const si = tr.querySelector('.cz-sfx'), v = o.inc ? o.sfx : '';
+      tr.classList.toggle('junta', !!o.con);
+      const cab = o.con ? S.ops.find(x => x.uid === o.con) : o;
+      const si = tr.querySelector('.cz-sfx'), v = o.inc ? cab.sfx : '';
       if (si.value !== v) si.value = v;
-      si.disabled = !o.inc;
+      si.disabled = !o.inc || !!o.con;
       tr.querySelector('.cz-pre').textContent = num + '-';
-      tr.querySelector('.cz-warn').hidden = !(Number(base(o.monto, o.cant)) > tope());
+      for (const f of ['nombre', 'nivel', 'acabado']) tr.querySelector('[data-f="' + f + '"]').disabled = !!o.con;
+      if (!o.con && !o.nivelManual) {
+        o.nivel = nivelOP(o);
+        const ni = tr.querySelector('[data-f="nivel"]');
+        if (ni !== document.activeElement) ni.value = o.nivel;
+      }
+      tr.querySelector('.cz-warn').hidden = !!o.con || !(Number(baseOP(o)) > tope());
+      const sel = tr.querySelector('.cz-con');
+      const html = '<option value="">—</option>' + cabezas.filter(x => x !== o).map(x => '<option value="' + esc(x.uid) + '">' + esc(x.sfx + ' · ' + (x.nombre || 'sin nombre')) + '</option>').join('');
+      if (sel !== document.activeElement && sel._html !== html) { sel.innerHTML = html; sel._html = html; }
+      sel.value = o.con;
+      sel.disabled = !o.inc;
     });
-    const inc = S.ops.filter(o => o.inc), suma = inc.reduce((s, o) => s + (Number(o.monto) || 0), 0);
+    const inc = cabezas, suma = S.ops.filter(o => o.inc).reduce((s, o) => s + (Number(o.monto) || 0), 0);
     const sub = S.datos && S.datos.totales && S.datos.totales.subtotal;
     const r = host.querySelector('#cz-resumen');
-    let t = inc.length + ' de ' + S.ops.length + ' OPs · suma USD ' + usd(suma);
+    const nJ = S.ops.filter(o => o.con).length;
+    let t = inc.length + ' OP' + (inc.length === 1 ? '' : 's') + ' de ' + S.ops.length + ' ítems' + (nJ ? ' (' + nJ + ' junto' + (nJ === 1 ? '' : 's') + ' con otra)' : '') + ' · suma USD ' + usd(suma);
     let mal = false;
     if (sub != null) {
-      const todas = S.ops.length === inc.length;
+      const todas = S.ops.every(o => o.inc);
       if (todas && Math.abs(suma - sub) <= 1) t += ' · coincide con el subtotal de la cotización ✓';
       else if (todas) { t += ' · el subtotal de la cotización es USD ' + usd(sub) + ' ⚠'; mal = true; }
       else t += ' · (subtotal de la cotización: USD ' + usd(sub) + ')';
@@ -682,7 +864,6 @@
     else if (f === 'sfx') { o.sfx = t.value; o.sfxManual = t.value.trim() !== ''; }   // vacío = vuelve a numerarse solo
     else if (f === 'monto') {
       o.monto = t.value;
-      if (!o.nivelManual) { o.nivel = nivelOP(o); tr.querySelector('[data-f="nivel"]').value = o.nivel; }
     } else if (f === 'nivel') {
       o.nivel = t.value; o.nivelManual = t.value !== '';
       if (!o.nivelManual) { o.nivel = nivelOP(o); t.value = o.nivel; }
@@ -696,6 +877,12 @@
     if (t.dataset && t.dataset.p === 'prioridad') { S.p.prioridad = t.value; return; }
     if (t.dataset && t.dataset.p) { S.p[t.dataset.p] = t.value; return; }
     if (t.dataset && t.dataset.f === 'inc') { S.ops[+t.closest('tr').dataset.i].inc = t.checked; refrescar(); return; }
+    if (t.dataset && t.dataset.f === 'con') {
+      const o = S.ops[+t.closest('tr').dataset.i], destino = t.value;
+      if (destino) S.ops.forEach(x => { if (x.con === o.uid) x.con = destino; });   // lo que ya tenía junto se va con él
+      o.con = destino;
+      t.blur(); refrescar(); return;
+    }
     if (t.name === 'cz-dest' || t.id === 'cz-dest-sel') {
       S.destTocado = true;
       const sel = host.querySelector('#cz-dest-sel'), radio = host.querySelector('input[name="cz-dest"]:checked');
@@ -725,13 +912,62 @@
       refrescar();
     }
     else if (a === 'crear') crear();
+    else if (a === 'pdf') verPDF();
+    else if (a === 'pdf-cerrar') { const x = host.querySelector('.cz-prev'); if (x) x.remove(); }
+    else if (a === 'pdf-bajar') { if (S.prod) bajar(S.prod.bytes, S.prod.nombre); }
+  }
+
+  // ── PDF de producción ───────────────────────────────────
+  function bajar(bytes, nombre) {
+    const u = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    const a = document.createElement('a');
+    a.href = u; a.download = nombre;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 60000);
+  }
+
+  async function hacerPDF() {
+    refrescar();
+    const num = String(S.p.numero || '').trim();
+    const marcas = S.ops.filter(o => o.pag).map(o => {
+      const cab = o.con ? S.ops.find(x => x.uid === o.con) : o;
+      return { pagina: o.pag, y: o.y, grupo: cab.uid, texto: o.inc ? num + '-' + String(cab.sfx).trim() : '' };
+    });
+    const r = await window.WCCotizacion.pdfProduccion(S.buf, marcas);
+    const cli = String(S.p.cliente || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+    r.nombre = (num || 'COTIZACION') + '_ ' + (cli || 'PROYECTO') + ' - PRODUCCION.pdf';
+    return r;
+  }
+
+  async function verPDF() {
+    const b = host.querySelector('#cz-pdf'), txt = b.textContent;
+    b.disabled = true; b.textContent = 'Armando el PDF…';
+    const yo = S;
+    try {
+      const r = await hacerPDF();
+      if (S !== yo || !host) return;
+      S.prod = r;
+      const d = document.createElement('div');
+      d.className = 'cz-prev';
+      d.innerHTML = '<div class="cz-prev-c"><div class="cz-prev-h"><b>PDF de producción</b>Revisa que no se vea ningún precio y que las OPs estén bien. Cuando le des a Crear también se descarga solo.'
+        + r.avisos.map(a => '<div class="cz-aviso" style="margin:8px 0 0">⚠ ' + esc(a) + '</div>').join('') + '</div>'
+        + '<div class="cz-prev-p">' + r.imagenes.map((u, i) => '<img alt="Página ' + (i + 1) + '" src="' + u + '">').join('') + '</div>'
+        + '<div class="cz-prev-f"><button type="button" class="pv-btn-sec" data-cz="pdf-cerrar">Volver</button><button type="button" class="pv-m-ok" data-cz="pdf-bajar">⬇ Descargar</button></div></div>';
+      host.appendChild(d);
+    } catch (e) {
+      console.warn('cotizacion: pdf', e);
+      const x = host && host.querySelector('#cz-err');
+      if (x) x.textContent = 'No pude armar el PDF de producción: ' + ((e && e.message) || e);
+    }
+    b.disabled = false; b.textContent = txt;
   }
 
   // ── Crear ───────────────────────────────────────────────
   async function crear() {
     const err = m => { const x = host && host.querySelector('#cz-err'); if (x) x.textContent = m || ''; return false; };
     err('');
-    const p = S.p, ops = S.ops.filter(o => o.inc), ex = S.dest.modo === 'existente' && S.dest.id;
+    refrescar();
+    const p = S.p, ops = S.ops.filter(o => o.inc && !o.con), ex = S.dest.modo === 'existente' && S.dest.id;
     if (!String(p.numero).trim()) return err('Falta el número de la cotización.');
     if (!ex) {
       if (!String(p.nombre).trim() && !String(p.cliente).trim()) return err('Falta el cliente.');
@@ -758,7 +994,19 @@
       ops: ops.map(o => ({ no_op: String(p.numero).trim() + '-' + String(o.sfx).trim(), nombre: String(o.nombre).trim(), nivel: o.nivel === '' || o.nivel == null ? null : Number(o.nivel), acabado: String(o.acabado || '').trim() })),
     };
     const boton = host.querySelector('#cz-crear'), txt = boton.textContent;
-    boton.disabled = true; boton.textContent = 'Creando…';
+    boton.disabled = true;
+    // El PDF se arma antes de crear nada: si falla, todavía se puede decidir
+    let prod = null;
+    if (S.buf) {
+      boton.textContent = 'Armando el PDF…';
+      try { prod = await hacerPDF(); }
+      catch (e) {
+        console.warn('cotizacion: pdf', e);
+        if (!confirm('No pude armar el PDF de producción (' + ((e && e.message) || e) + '). ¿Crear el proyecto igual, sin el PDF?')) { boton.disabled = false; boton.textContent = txt; return; }
+      }
+      if (!host) return;
+    }
+    boton.textContent = 'Creando…';
     let res;
     try {
       const r = await V.sb.rpc('crear_desde_cotizacion', { p: payload });
@@ -770,10 +1018,16 @@
       return err(/crear_desde_cotizacion/.test(m) && /(not find|schema cache|does not exist)/i.test(m)
         ? 'Falta correr 18_cotizaciones.sql en Supabase (el administrador de la base).' : m);
     }
-    const aviso = '';
+    let aviso = '';
+    if (prod) {
+      try {
+        bajar(prod.bytes, prod.nombre);
+        aviso = prod.avisos.length ? ' Se descargó el PDF de producción, pero revísalo: ' + prod.avisos[0] : ' Se descargó el PDF de producción.';
+      } catch (e) { aviso = ' No se pudo descargar el PDF de producción.'; }
+    }
     const n = (res.ops || []).length;
     cerrar(true);
-    V._toast((res.nuevo ? 'Proyecto creado' : 'OPs agregadas') + ' con ' + n + ' OP' + (n === 1 ? '' : 's') + '.' + aviso, !!aviso);
+    V._toast((res.nuevo ? 'Proyecto creado' : 'OPs agregadas') + ' con ' + n + ' OP' + (n === 1 ? '' : 's') + '.' + aviso);
     try { V.cargar(); } catch (e) { /* se actualiza solo */ }
     if (typeof V.abrirFicha === 'function') { try { V.abrirFicha(res.proyecto_id); } catch (e) { /* sin ficha */ } }
   }
