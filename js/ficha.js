@@ -40,7 +40,7 @@
       sb.from('seguidores').select('usuario_id').eq('item_id', id),
       sb.from('items').select('id,tipo,nombre,estado,prioridad,fecha_limite').eq('padre_id', id).order('nombre'),
       sb.from('campos').select('clave,nombre,tipo,opciones,config,area,aplica,orden,activo').eq('activo', true).order('orden'),
-      sb.from('estados').select('aplica,clave,nombre,color,orden,tipo,activo').order('orden'),
+      sb.from('estados').select('aplica,clave,nombre,color,orden,tipo,activo,etapa').order('orden'),
       sb.from('config').select('valor').eq('clave', 'portal_oficial').maybeSingle(),
     ]);
     const [it, asg, com, act, adj, seg, sub, camp, est, cfg] = r;
@@ -175,6 +175,7 @@
         ${ed ? `<input class="fi-titulo-in" data-fi-campo="nombre" value="${esc(it.nombre)}">` : `<h2 class="fi-titulo">${esc(it.nombre)}</h2>`}
         ${props(d, it, esOp, ed)}
         ${contactosHTML(d, it, esOp)}
+        ${tiempos(d, it)}
         <div class="fi-sec">
           <div class="fi-sec-t">Descripción</div>
           ${ed ? `<textarea class="fi-desc" data-fi-campo="descripcion" rows="3" placeholder="Añade una descripción…">${esc(it.descripcion || '')}</textarea>`
@@ -226,6 +227,115 @@
       </span></div>
     </div>`;
   }
+
+  // ── Tiempos: cuánto lleva y cuánto estuvo en cada estado ──────────────
+  // Sale del historial de cambios de estado (no depende de que las fechas estén llenas).
+  // Son días corridos. Las pausas cuentan en la etapa donde estaba el ítem.
+
+  function duracion(ms) {
+    const h = ms / 3600000;
+    if (!(h >= 1)) return '< 1 h';
+    if (h < 24) return Math.floor(h) + ' h';
+    const dd = Math.floor(h / 24), r = Math.floor(h - dd * 24);
+    return dd >= 10 || !r ? dd + ' d' : dd + ' d ' + r + ' h';
+  }
+
+  function tiemposCss() {
+    if (document.getElementById('fi-tiempos-css')) return;
+    const s = document.createElement('style');
+    s.id = 'fi-tiempos-css';
+    s.textContent = [
+      '.fi-t-kpis { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }',
+      '.fi-t-k { flex: 1 1 140px; background: #faf6f0; border: 1px solid #efe9e1; border-radius: 10px; padding: 8px 12px; }',
+      '.fi-t-k small { display: block; font-size: 11.5px; color: #7a7068; }',
+      '.fi-t-k b { font: 400 21px "DM Serif Display", serif; }',
+      '.fi-t-k span { display: block; font-size: 11.5px; color: #7a7068; }',
+      '.fi-t-et { font-size: 12.5px; color: #4b443d; margin: 0 0 8px; }',
+      '.fi-t-et b { font-weight: 600; }',
+      '.fi-t-fila { display: grid; grid-template-columns: minmax(120px, 180px) 28px 1fr 68px; align-items: center; gap: 8px; min-height: 26px; font-size: 12.5px; }',
+      '.fi-t-fila.ahora .fi-t-d { font-weight: 700; }',
+      '.fi-t-v { color: #7a7068; font-size: 11.5px; }',
+      '.fi-t-b { height: 6px; background: #f1ebe3; border-radius: 999px; overflow: hidden; }',
+      '.fi-t-b i { display: block; height: 100%; border-radius: 999px; }',
+      '.fi-t-d { text-align: right; font-variant-numeric: tabular-nums; }',
+      '.fi-t-nota { font-size: 11.5px; color: #a69c91; margin-top: 6px; }',
+    ].join('\n');
+    document.head.appendChild(s);
+  }
+
+  function tiempos(d, it) {
+    try { return tiemposHTML(d, it); } catch (e) { console.warn('tiempos:', e); return ''; }
+  }
+
+  function tiemposHTML(d, it) {
+    tiemposCss();
+    const est = clave => d.estados.find(e => e.aplica === it.tipo && e.clave === clave) || null;
+    const iso = ms => new Date(ms).toISOString();
+    const ev = d.act.filter(a => a.tipo === 'estado' && a.despues != null)
+      .map(a => ({ t: new Date(a.creado_en).getTime(), antes: a.antes, despues: a.despues }))
+      .filter(x => !isNaN(x.t))
+      .sort((a, b) => a.t - b.t);
+    const ahora = Date.now();
+    let creado = new Date(it.creado_en).getTime();
+    if (isNaN(creado)) creado = ev.length ? ev[0].t : ahora;
+    const actual = est(it.estado);
+    const terminado = !!actual && (actual.tipo === 'cerrado' || actual.tipo === 'cancelado');
+    const fin = terminado ? (ev.length ? ev[ev.length - 1].t : (it.cerrado_en ? new Date(it.cerrado_en).getTime() : ahora)) : ahora;
+
+    const seg = [];
+    if (ev.length) {
+      if (ev[0].antes != null) seg.push({ e: ev[0].antes, ini: Math.min(creado, ev[0].t), fin: ev[0].t });
+      ev.forEach((x, i) => seg.push({ e: x.despues, ini: x.t, fin: i + 1 < ev.length ? ev[i + 1].t : fin }));
+    } else {
+      seg.push({ e: it.estado, ini: creado, fin });
+    }
+
+    const por = new Map();
+    const porEtapa = {};
+    let etapaPrev = null;
+    for (const s of seg) {
+      const e = est(s.e);
+      if (e && (e.tipo === 'cerrado' || e.tipo === 'cancelado')) continue;
+      const ms = Math.max(0, s.fin - s.ini);
+      let r = por.get(s.e);
+      if (!r) { r = { e: s.e, veces: 0, ms: 0, primera: s.ini }; por.set(s.e, r); }
+      r.veces++; r.ms += ms;
+      let et = e && e.tipo !== 'pausa' ? e.etapa : null;
+      if (et) etapaPrev = et; else et = etapaPrev;
+      if (et && ETAPAS_T[et]) porEtapa[et] = (porEtapa[et] || 0) + ms;
+    }
+
+    const empezo = seg.find(s => { const e = est(s.e); return e && e.tipo !== 'pausa' && ETAPAS_T[e.etapa]; });
+    const ultimo = seg[seg.length - 1];
+    const kpi = (t, v, s) => '<div class="fi-t-k"><small>' + esc(t) + '</small><b>' + esc(v) + '</b>' + (s ? '<span>' + esc(s) + '</span>' : '') + '</div>';
+    const kpis = [];
+    if (empezo) kpis.push(kpi(terminado ? 'Duró en total' : 'Lleva desde que empezó', duracion(fin - empezo.ini), 'desde el ' + fmt(iso(empezo.ini))));
+    else kpis.push(kpi('Todavía sin empezar', duracion(fin - creado), 'desde que se creó'));
+    if (!terminado) kpis.push(kpi('En este estado', duracion(ahora - ultimo.ini), 'desde el ' + fmt(iso(ultimo.ini))));
+    else kpis.push(kpi(actual.tipo === 'cancelado' ? 'Se canceló el' : 'Terminó el', fmt(iso(fin)), ''));
+
+    const etapas = Object.keys(ETAPAS_T).filter(k => porEtapa[k] > 0)
+      .map(k => esc(ETAPAS_T[k]) + ' <b>' + duracion(porEtapa[k]) + '</b>').join(' · ');
+
+    const filas = [...por.values()].sort((a, b) => a.primera - b.primera);
+    const max = Math.max(1, ...filas.map(r => r.ms));
+    const actualClave = terminado ? null : ultimo.e;
+    const tabla = filas.map(r => {
+      const e = est(r.e);
+      return '<div class="fi-t-fila ' + (r.e === actualClave ? 'ahora' : '') + '"><span class="fi-t-e">' + pill(it.tipo, r.e) + '</span>'
+        + '<span class="fi-t-v" title="Veces que estuvo en este estado">' + (r.veces > 1 ? r.veces + '×' : '') + '</span>'
+        + '<span class="fi-t-b"><i style="width:' + Math.max(2, r.ms / max * 100) + '%;background:' + esc(e ? e.color : '#87909e') + '"></i></span>'
+        + '<span class="fi-t-d">' + duracion(r.ms) + '</span></div>';
+    }).join('');
+
+    return '<div class="fi-sec"><div class="fi-sec-t">Tiempos</div>'
+      + '<div class="fi-t-kpis">' + kpis.join('') + '</div>'
+      + (etapas ? '<div class="fi-t-et">Por etapa: ' + etapas + '</div>' : '')
+      + (tabla || '<div class="fi-vacio">Todavía no hay historial de estados.</div>')
+      + '<div class="fi-t-nota">Días corridos, calculados con el historial de cambios de estado.' + (ev.length ? '' : ' Este ítem no tiene cambios de estado registrados: se cuenta desde que se creó.') + '</div></div>';
+  }
+
+  const ETAPAS_T = { diseno: 'Diseño', fabrica: 'Fábrica', instalacion: 'Instalación' };
 
   function siguiente(it) {
     const lista = F.d.estados.filter(e => e.aplica === 'op' && e.activo && (e.tipo === 'activo' || e.tipo === 'cerrado')).sort((a, b) => a.orden - b.orden);
