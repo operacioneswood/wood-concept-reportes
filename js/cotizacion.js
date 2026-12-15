@@ -367,7 +367,7 @@
     const [lib, PL] = await Promise.all([cargarPdfjs(), cargarPdflib()]);
     const pdf = await lib.getDocument({ data: new Uint8Array(buffer.slice(0)) }).promise;
     const doc = await PL.PDFDocument.create();
-    const Z = 2.5, avisos = [], imagenes = [];
+    const Z = 4, avisos = [], imagenes = [];
 
     for (let n = 1; n <= pdf.numPages; n++) {
       const p = await pdf.getPage(n);
@@ -467,7 +467,7 @@
         g.fillText(u.texto, (u.l + u.r) / 2, (u.t + u.b) / 2);
       }
 
-      const url = c.toDataURL('image/jpeg', 0.9);
+      const url = c.toDataURL('image/jpeg', 0.93);
       imagenes.push(url);
       const pag = doc.addPage([v1.width, v1.height]);
       pag.drawImage(await doc.embedJpg(url), { x: 0, y: 0, width: v1.width, height: v1.height });
