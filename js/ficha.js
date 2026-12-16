@@ -662,6 +662,28 @@
     if (w) w.location = r.data.signedUrl; else window.open(r.data.signedUrl, '_blank');
   }
 
+  // Archivos que vinieron de ClickUp: si ya se pasaron a nuestro almacenamiento, se abren de ahí;
+  // si todavía no, se abre el enlace de ClickUp de siempre.
+  document.addEventListener('click', e => {
+    const a = e.target && e.target.closest ? e.target.closest('a[href*="clickup-attachments.com/"]') : null;
+    if (!a || !V.sb || !V.yo) return;
+    const m = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(a.href);
+    if (!m) return;
+    const w = window.open('', '_blank');                         // se abre ya para que el navegador no lo bloquee
+    if (!w) return;
+    e.preventDefault();
+    try { w.opener = null; } catch (x) { /* nada */ }
+    const href = a.href;
+    const buscar = (async () => {
+      const r = await V.sb.from('adjuntos').select('ruta').like('url_externa', '%' + m[0] + '%').not('ruta', 'is', null).limit(1);
+      const ruta = r.data && r.data[0] && r.data[0].ruta;
+      if (!ruta) return href;
+      const s = await V.sb.storage.from('portal-adjuntos').createSignedUrl(ruta, 300);
+      return s.error ? href : s.data.signedUrl;
+    })().catch(() => href);
+    Promise.race([buscar, new Promise(ok => setTimeout(() => ok(href), 6000))]).then(u => { w.location.replace(u); });
+  }, true);
+
   async function quitarAdjunto(id, ruta) {
     if (!confirm('¿Quitar este archivo?')) return;
     await escribir(async () => {
