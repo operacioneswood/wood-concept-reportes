@@ -173,8 +173,25 @@
     }
   }
 
+  const estilo = document.createElement('style');
+  estilo.textContent = 'tr.pv-fila td[data-col="comentarios"]{cursor:pointer}'
+    + 'tr.pv-fila td[data-col="comentarios"]:hover::after{content:"＋ comentar";font-size:11px;opacity:.6;margin-left:5px;white-space:nowrap}';
+  document.head.appendChild(estilo);
+
   document.addEventListener('click', e => {
-    if (e.button !== 0 || !puede()) return;
+    if (e.button !== 0) return;
+    // La columna de Comentarios abre el chat, listo para escribir. Va antes de revisar el
+    // permiso de editar: comentar puede cualquiera que vea el ítem.
+    const tc = e.target.closest && e.target.closest('tr.pv-fila td[data-col="comentarios"]');
+    if (tc && V.raiz && V.raiz.contains(tc) && V.abrirFicha) {
+      e.preventDefault(); e.stopPropagation();
+      Promise.resolve(V.abrirFicha(tc.closest('tr.pv-fila').dataset.id)).then(() => {
+        const caja = document.querySelector('.fi-caja textarea');
+        if (caja) caja.focus();
+      });
+      return;
+    }
+    if (!puede()) return;
     // La bolita de color junto al nombre también cambia el estado
     const punto = e.target.closest && e.target.closest('.pv-punto');
     if (punto && V.raiz && V.raiz.contains(punto)) {
