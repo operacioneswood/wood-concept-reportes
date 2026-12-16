@@ -654,11 +654,14 @@
 
   const compNombre = p => [String(p.cliente || '').trim().toUpperCase(), String(p.numero || '').trim(), String(p.arq || '').trim()].filter(Boolean).join(' / ');
 
+  // El cierre de venta es el día en que se sube el proyecto (se puede cambiar antes de crear)
+  const hoyPanama = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Panama' }).format(new Date());
+
   function armar(d, f) {
     const p = {
       cliente: String(d ? d.cliente : '').trim().toUpperCase(),
       numero: d && d.numero ? d.numero : '', arq: d ? d.arquitecto : '', ubic: d ? d.direccion : '',
-      cierre: d && d.fecha ? d.fecha : '', entrega: '', prioridad: '', coment: '', nombre: '', nombreManual: false,
+      cierre: hoyPanama(), fechaCot: d && d.fecha ? d.fecha : '', entrega: '', prioridad: '', coment: '', nombre: '', nombreManual: false,
     };
     p.nombre = compNombre(p);
     // Privacidad: NINGÚN archivo de cotización se guarda (ni PDF ni Excel): solo se lee aquí y se descarta.
@@ -708,7 +711,7 @@
       + lab('Arquitecto <small>opcional</small>', inp('arq'), 'cz-solo-nuevo')
       + lab('Ubicación <small>va en la descripción</small>', inp('ubic'), 'cz-2 cz-solo-nuevo')
       + lab('Prioridad', '<select class="pf-in" data-p="prioridad"><option value="">—</option><option value="urgente">Urgente</option><option value="alta">Alta</option><option value="normal">Normal</option><option value="baja">Baja</option></select>', 'cz-solo-nuevo')
-      + lab('Cierre de venta <small>fecha de la cotización</small>', '<input class="pf-in" type="date" data-p="cierre" value="' + esc(S.p.cierre) + '">')
+      + lab('Cierre de venta <small>se pone hoy; si fue otro día, cámbiala</small>', '<input class="pf-in" type="date" data-p="cierre" value="' + esc(S.p.cierre) + '">')
       + lab('Entrega estimada' + (d && d.entrega ? ' <small>cotización: ' + esc(d.entrega) + '</small>' : ''), '<input class="pf-in" type="date" data-p="entrega" value="' + esc(S.p.entrega) + '">', 'cz-solo-nuevo')
       + lab('Comentarios / pendiente', inp('coment'), 'cz-solo-nuevo')
       + lab('Nombre del proyecto <small>se arma solo: CLIENTE / N.º / Arquitecto; puedes cambiarlo</small>', inp('nombre'), 'cz-3 cz-solo-nuevo')
@@ -983,14 +986,14 @@
 
     const fecha = v => v + 'T09:00:00.000Z';
     const valores = {};
-    if (p.cierre) valores.cierre_de_venta = fecha(p.cierre);
+    valores.cierre_de_venta = fecha(p.cierre || hoyPanama());
     if (p.entrega) valores.entrega_estimada = fecha(p.entrega);
     if (String(p.coment).trim()) valores.comentarios_pendiente = String(p.coment).trim();
     const payload = {
       proyecto_id: ex ? S.dest.id : null,
       forzar: !ex && S.exist.some(x => x.mismoNumero),
       proyecto: { nombre: String(p.nombre).trim(), descripcion: String(p.ubic).trim(), prioridad: p.prioridad || null, valores },
-      cotizacion: { numero: String(p.numero).trim(), fecha: p.cierre || null },
+      cotizacion: { numero: String(p.numero).trim(), fecha: p.fechaCot || null },
       ops: ops.map(o => ({ no_op: String(p.numero).trim() + '-' + String(o.sfx).trim(), nombre: String(o.nombre).trim(), nivel: o.nivel === '' || o.nivel == null ? null : Number(o.nivel), acabado: String(o.acabado || '').trim() })),
     };
     const boton = host.querySelector('#cz-crear'), txt = boton.textContent;
