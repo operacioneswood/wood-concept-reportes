@@ -1769,7 +1769,7 @@ if (this._mainView === 'estado') { this._renderEstadoProyectos(area); return; }
         <div class="asign-sr-boardcard asign-proximos-card" data-sr="">
           <div class="asign-sr-boardcard-hdr">
             <span class="sched-pair-dot" style="background:#a09890"></span>
-            <span class="asign-sr-boardcard-name">Próximos a entrar — Sin asignar</span>
+            <span class="asign-sr-boardcard-name">Sin asignar</span>
             <span class="asign-sr-boardcard-sigma" id="asign-sr-sigma-sr-none">Σ ${fmtNum(remaining)} pts</span>
           </div>
           <div class="asign-sr-loadbar-wrap">
