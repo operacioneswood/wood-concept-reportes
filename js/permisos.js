@@ -5,7 +5,7 @@
   if (typeof VistaProyectos === 'undefined') return;
   var V = VistaProyectos;
   var st = document.createElement('style');
-  st.textContent = 'body:not(.ve-reportes) .nav-btn[data-screen]:not([data-screen="proyectos"]):not([data-screen="acabados"]), body:not(.ve-reportes) #nav-saved { display: none !important; }';
+  st.textContent = 'body:not(.ve-reportes) .nav-btn[data-screen]:not([data-screen="proyectos"]):not([data-screen="acabados"]):not([data-screen="cronofab"]), body:not(.ve-reportes) #nav-saved { display: none !important; }';
   document.head.appendChild(st);
   function ve() { return !!(V.yo && (V.yo.es_admin || (V.yo.permisos || {}).reportes)); }
   function pintar() { document.body.classList.toggle('ve-reportes', ve()); }
@@ -15,6 +15,6 @@
   V._pantallaEntrar = function () { pintar(); return pantallaEntrar.apply(this, arguments); };
   if (typeof App !== 'undefined') {
     var mostrar = App._showScreen;
-    App._showScreen = function (id) { if (id !== 'proyectos' && id !== 'acabados' && !ve()) return; return mostrar.call(this, id); };
+    App._showScreen = function (id) { if (id !== 'proyectos' && id !== 'acabados' && id !== 'cronofab' && !ve()) return; return mostrar.call(this, id); };
   }
 })();
