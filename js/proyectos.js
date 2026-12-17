@@ -847,3 +847,28 @@ const VistaProyectos = {
 };
 
 document.addEventListener('DOMContentLoaded', () => VistaProyectos.init());
+
+
+// ── La tabla llega hasta el borde de abajo de la ventana: la barra para deslizar de lado se ve de una ──
+(function () {
+  let pendiente = false;
+  function medir() {
+    pendiente = false;
+    const chico = window.matchMedia('(max-width: 760px)').matches;
+    document.querySelectorAll('.pv-tabla-wrap').forEach(w => {
+      if (chico) { if (w.style.maxHeight) w.style.maxHeight = ''; return; }
+      if (!w.offsetParent) return;
+      const arriba = w.getBoundingClientRect().top + window.scrollY;
+      const alto = Math.max(280, Math.floor(window.innerHeight - arriba - 6)) + 'px';
+      if (w.style.maxHeight !== alto) w.style.maxHeight = alto;
+    });
+  }
+  function pedir() { if (!pendiente) { pendiente = true; setTimeout(medir, 40); } }
+  function arrancar() {
+    new MutationObserver(pedir).observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('resize', pedir);
+    document.addEventListener('click', () => setTimeout(pedir, 60), true);
+    pedir();
+  }
+  if (document.body) arrancar(); else document.addEventListener('DOMContentLoaded', arrancar);
+})();
