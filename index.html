@@ -31,6 +31,7 @@
     <div class="nav-links">
       <button class="nav-btn active" data-screen="proyectos">Proyectos</button>
       <button class="nav-btn" data-screen="acabados">Acabados por definir</button>
+      <button class="nav-btn" data-screen="cronofab">Cronograma de fábrica</button>
       <button class="nav-btn" data-screen="upload">Reportes</button>
       <button class="nav-btn" data-screen="report" id="nav-btn-report" disabled>Reporte mensual</button>
       <button class="nav-btn" data-screen="dashboard">Dashboard histórico</button>
@@ -253,6 +254,28 @@
       <div class="pv-wrap" id="pv-body"></div>
     </div>
 
+    <div id="screen-cronofab" class="screen">
+      <div id="cronofab-body"></div>
+    </div>
+    <script>
+      (function () {
+        var b = document.querySelector('.nav-btn[data-screen="cronofab"]'), caja = document.getElementById('cronofab-body');
+        if (!b || !caja) return;
+        function medir(f) { f.style.height = Math.max(420, window.innerHeight - f.getBoundingClientRect().top - 4) + 'px'; }
+        b.addEventListener('click', function () {
+          var f = caja.querySelector('iframe');
+          if (!f) {
+            f = document.createElement('iframe');
+            f.title = 'Cronograma de fábrica';
+            f.src = '/planta/?solo=cronograma';
+            f.style.cssText = 'display:block;width:100%;border:0;height:80vh';
+            caja.appendChild(f);
+            window.addEventListener('resize', function () { if (f.offsetParent) medir(f); });
+          }
+          setTimeout(function () { if (f.offsetParent) medir(f); }, 60);
+        });
+      })();
+    </script>
     <div id="screen-acabados" class="screen">
       <div id="acabados-body" style="max-width:980px;margin:0 auto;padding:20px 16px 60px"></div>
     </div>
