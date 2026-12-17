@@ -235,7 +235,7 @@ const Schedule = {
         const displayName = CU_MAP[rawName] || rawName;
         designers.push(displayName);
         // Store userId for later ClickUp PUT calls (keep first seen, don't overwrite)
-        if (a.id && !this._userIdMap[displayName]) {
+        if (a.id && (!this._userIdMap[displayName] || /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(a.id)))) {
           this._userIdMap[displayName] = a.id;
         }
       }
@@ -2063,9 +2063,9 @@ if (this._mainView === 'estado') { this._renderEstadoProyectos(area); return; }
   },
 
   async _syncAsignacion(container) {
-    const apiKey = ClickUpIntegration.getApiKey();
-    if (!apiKey) {
-      alert('No se encontró el API token de ClickUp. Ve a Inicio y vuelve a conectar.');
+    const sb = typeof VistaProyectos !== 'undefined' ? VistaProyectos.sb : null;
+    if (!sb) {
+      alert('La bitácora todavía no está lista. Recarga la página.');
       return;
     }
 
@@ -2090,15 +2090,13 @@ if (this._mainView === 'estado') { this._renderEstadoProyectos(area); return; }
       }
 
       try {
-        const resp = await fetch(`https://api.clickup.com/api/v2/task/${c.taskId}`, {
-          method:  'PUT',
-          headers: { Authorization: apiKey, 'Content-Type': 'application/json' },
-          body:    JSON.stringify({ assignees: { add: [Number(c.assignUserId)] } }),
-        });
-        if (!resp.ok) {
-          const data = await resp.json().catch(() => ({}));
-          throw new Error(data?.err || data?.error || `HTTP ${resp.status}`);
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(c.assignUserId))) {
+          throw new Error('no se encontró a "' + c.assignName + '" en la bitácora. Recarga la página.');
         }
+        const resp = await sb.from('item_asignados').upsert(
+          { item_id: String(c.taskId), usuario_id: c.assignUserId },
+          { onConflict: 'item_id,usuario_id', ignoreDuplicates: true });
+        if (resp.error) throw new Error(resp.error.message);
         // Update local _apiTasks so the re-render reflects the new assignment
         const local = this._apiTasks.find(t => t.taskId === c.taskId);
         if (local && !local.allDesigners.includes(c.assignName)) {
@@ -2117,7 +2115,7 @@ if (this._mainView === 'estado') { this._renderEstadoProyectos(area); return; }
         bar.innerHTML = `
           <div class="asign-draft-inner">
             <span style="font-size:13px;font-weight:600;color:#065f46">
-              ✓ ${succeeded} ítem${succeeded !== 1 ? 's' : ''} actualizado${succeeded !== 1 ? 's' : ''} en ClickUp
+              ✓ ${succeeded} ítem${succeeded !== 1 ? 's' : ''} actualizado${succeeded !== 1 ? 's' : ''} en la bitácora
             </span>
           </div>`;
       }
