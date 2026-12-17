@@ -30,6 +30,7 @@
     </div>
     <div class="nav-links">
       <button class="nav-btn active" data-screen="proyectos">Proyectos</button>
+      <button class="nav-btn" data-screen="acabados">Acabados por definir</button>
       <button class="nav-btn" data-screen="upload">Reportes</button>
       <button class="nav-btn" data-screen="report" id="nav-btn-report" disabled>Reporte mensual</button>
       <button class="nav-btn" data-screen="dashboard">Dashboard histórico</button>
@@ -252,6 +253,10 @@
       <div class="pv-wrap" id="pv-body"></div>
     </div>
 
+    <div id="screen-acabados" class="screen">
+      <div id="acabados-body" style="max-width:980px;margin:0 auto;padding:20px 16px 60px"></div>
+    </div>
+
   </div><!-- .app-body -->
 
   <!-- Shared floating tooltip -->
@@ -290,5 +295,6 @@
   <script src="js/portal_reportes.js"></script>
   <script src="js/actualizaciones.js"></script>
   <script src="js/permisos.js"></script>
+  <script src="js/acabados.js"></script>
 </body>
 </html>
