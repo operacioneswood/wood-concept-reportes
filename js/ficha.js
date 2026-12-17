@@ -605,7 +605,14 @@
   const guardar = cambios => escribir(() => ED.guardar(F.id, cambios), 'Guardado');
   const guardarValor = (clave, valor) => escribir(() => ED.valor(F.id, clave, valor), 'Guardado');
 
+  let _enviando = false;   // un comentario a la vez: Ctrl+Enter no pasa por el botón deshabilitado
   async function enviar() {
+    if (_enviando) return;
+    _enviando = true;
+    try { await enviarUno(); } finally { _enviando = false; }
+  }
+
+  async function enviarUno() {
     const ta = F.panel.querySelector('.fi-caja textarea');
     const texto = ta.value.trim();
     if (!texto) return;
