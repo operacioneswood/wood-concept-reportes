@@ -161,3 +161,11 @@
   html body .pv-tabla.pv-con-fijas .pv-col-nombre .pv-nombre { flex-basis: 90px; }
   .pv-tabla .pv-fija .pv-texto { max-width: 74px; }
 }
+
+/* Celular: la flechita de las OPs, fácil de tocar */
+@media (hover: none), (max-width: 760px) {
+  html body .pv-tabla .pv-caret-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 36px; min-height: 40px; margin: -7px 5px -7px -4px; padding: 0; border-radius: 10px; background: var(--divider); -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  html body .pv-tabla .pv-caret-btn:active { filter: brightness(.93); }
+  html body .pv-tabla .pv-caret-btn .pv-caret { font-size: 20px; color: inherit; }
+  html body .pv-tabla .pv-caret-vacio { width: 37px; }
+}
