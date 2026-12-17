@@ -51,6 +51,7 @@
       sub.data.sort((a, b) => (!nOp(a) !== !nOp(b) ? (nOp(a) ? -1 : 1) : nOp(a).localeCompare(nOp(b), 'es', { numeric: true })));
     }
     if (!it.data) throw new Error('No se encontró el ítem o no tienes acceso.');
+    if (window.CamposPrivados) await window.CamposPrivados.mezclar(it.data);
     let padre = null;
     if (it.data.padre_id) {
       const p = await sb.from('items').select('id,nombre').eq('id', it.data.padre_id).maybeSingle();
@@ -555,6 +556,7 @@
     pie: (txt, opciones) => (adminAjustes(opciones && opciones.tab === 'estados' ? 'estados' : opciones && opciones.tab === 'personas' ? '' : 'campos') ? { txt, fn: () => V.editarAjustes(opciones) } : null),
     guardar: (id, cambios) => V.sb.from('items').update(cambios).eq('id', id),
     async valor(id, clave, valor) {
+      if (window.CamposPrivados && window.CamposPrivados.es(clave)) return window.CamposPrivados.guardar(id, clave, valor);
       const r = await V.sb.from('items').select('valores').eq('id', id).single();      // se lee de nuevo para no pisar lo de otros
       if (r.error) return r;
       const v = Object.assign({}, r.data.valores || {});
@@ -1763,4 +1765,184 @@
     }
     if (document.body) arrancar(); else document.addEventListener('DOMContentLoaded', arrancar);
   } catch (e) { console.warn('sin ClickUp:', e); }
+})();
+
+
+// ── Campos privados: solo administradores (la base es la que manda: SQL 50) ──
+(function () {
+  const V = typeof VistaProyectos !== 'undefined' ? VistaProyectos : null;
+  if (!V) return;
+  let claves = new Set(), hay = false, leidoEn = 0;
+  const admin = () => !!(V.yo && V.yo.es_admin);
+  const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  function marcas() {
+    let st = document.getElementById('cp-marcas');
+    if (!st) { st = document.createElement('style'); st.id = 'cp-marcas'; document.head.appendChild(st); }
+    st.textContent = [...claves].map(k => {
+      const q = CSS.escape(k);
+      return '.pv-tabla th[data-col="' + q + '"] .pv-th::before { content: "🔒 "; } .fi-campo[data-k="' + q + '"] .fi-cn::after { content: " 🔒"; }';
+    }).join('\n');
+  }
+  async function leerClaves(forzar) {
+    if (!forzar && Date.now() - leidoEn < 15000) return;
+    const r = await V.sb.from('campos').select('clave').eq('privado', true);
+    if (r.error) { hay = false; return; }            // todavía no se corrió el SQL 50
+    hay = true; leidoEn = Date.now();
+    claves = new Set(r.data.map(x => x.clave));
+    marcas();
+  }
+
+  const CP = window.CamposPrivados = {
+    es: k => admin() && claves.has(k),
+    async guardar(id, clave, valor) {
+      const t = V.sb.from('valores_privados');
+      if (valor === null || valor === '' || valor === undefined) return t.delete().eq('item_id', id).eq('clave', clave);
+      return t.upsert({ item_id: id, clave: clave, valor: valor }, { onConflict: 'item_id,clave' });
+    },
+    async mezclar(it) {
+      try {
+        if (!admin() || !it) return;
+        await leerClaves();
+        if (!claves.size) return;
+        const r = await V.sb.from('valores_privados').select('clave, valor').eq('item_id', it.id);
+        if (r.error) return;
+        it.valores = Object.assign({}, it.valores);
+        r.data.forEach(x => { it.valores[x.clave] = x.valor; });
+      } catch (e) { console.warn('campos privados:', e); }
+    },
+    async mezclarVista(datos) {
+      try {
+        if (!admin()) {
+          const ks = PV_COLUMNAS.map(c => c.k);
+          const r = await V.sb.rpc('columnas_privadas', { p_claves: ks });
+          (r.error ? [] : r.data || []).forEach(k => {
+            const i = PV_COLUMNAS.findIndex(c => c.k === k);
+            if (i >= 0) PV_COLUMNAS.splice(i, 1);
+            if (V.campos) V.campos.delete(k);
+          });
+          return;
+        }
+        await leerClaves();
+        if (!claves.size) return;
+        const por = new Map();
+        for (let d = 0; ; d += 1000) {
+          const r = await V.sb.from('valores_privados').select('item_id, clave, valor').order('item_id').order('clave').range(d, d + 999);
+          if (r.error) return;
+          r.data.forEach(x => { if (!por.has(x.item_id)) por.set(x.item_id, {}); por.get(x.item_id)[x.clave] = x.valor; });
+          if (r.data.length < 1000) break;
+        }
+        ['proyectos', 'ops'].forEach(g => (datos[g] || []).forEach(it => {
+          if (por.has(it.id)) it.valores = Object.assign({}, it.valores, por.get(it.id));
+        }));
+      } catch (e) { console.warn('campos privados:', e); }
+    },
+  };
+
+  // ── La ventana del administrador ──
+  let capa = null, campos = [], q = '';
+  function css() {
+    if (document.getElementById('cp-css')) return;
+    const st = document.createElement('style');
+    st.id = 'cp-css';
+    st.textContent = '.cp-capa{position:fixed;inset:0;z-index:4000;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:16px}'
+      + '.cp-caja{background:#fff;color:#222;border-radius:16px;width:100%;max-width:520px;max-height:88vh;display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(0,0,0,.25);font:14px "DM Sans",system-ui,sans-serif}'
+      + '.cp-cab{display:flex;align-items:flex-start;gap:10px;padding:16px 18px 8px}.cp-cab b{font-size:16px}.cp-cab p{margin:4px 0 0;font-size:12.5px;opacity:.65}'
+      + '.cp-x{margin-left:auto;border:0;background:none;font-size:18px;cursor:pointer;color:inherit;padding:4px}'
+      + '.cp-nuevo{display:flex;gap:6px;flex-wrap:wrap;padding:8px 18px 12px;border-bottom:1px solid #eee}'
+      + '.cp-nuevo input,.cp-nuevo select,.cp-q{border:1px solid #ddd;border-radius:10px;padding:8px 10px;font:inherit;background:#fff;color:#222}'
+      + '.cp-nuevo input{flex:1 1 180px;min-width:0}'
+      + '.cp-b{border:1px solid #ddd;border-radius:10px;padding:8px 12px;background:#fff;color:#222;font:inherit;cursor:pointer;white-space:nowrap}'
+      + '.cp-b.fuerte{background:#8a5a3b;border-color:#8a5a3b;color:#fff;font-weight:600}.cp-b:disabled{opacity:.5;cursor:default}'
+      + '.cp-q{margin:12px 18px 4px}.cp-lista{overflow:auto;padding:4px 18px 16px}'
+      + '.cp-fila{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f1f1f1}.cp-fila span{flex:1;min-width:0}'
+      + '.cp-msg{margin:8px 18px 0;font-size:12.5px;color:#b3261e}.cp-msg:empty{display:none}';
+    document.head.appendChild(st);
+  }
+  function pintar() {
+    const l = capa && capa.querySelector('.cp-lista');
+    if (!l) return;
+    const f = q.trim().toLowerCase();
+    const lista = campos.filter(c => !f || c.nombre.toLowerCase().includes(f))
+      .sort((a, b) => (b.privado - a.privado) || a.nombre.localeCompare(b.nombre, 'es'));
+    l.innerHTML = lista.map(c => '<div class="cp-fila"><span>' + (c.privado ? '🔒 ' : '') + esc(c.nombre) + '</span>'
+      + '<button type="button" class="cp-b" data-cp="' + esc(c.clave) + '">' + (c.privado ? 'Quitar privado' : 'Hacer privado') + '</button></div>').join('');
+  }
+  const decir = t => { if (capa) capa.querySelector('.cp-msg').textContent = t || ''; };
+  async function cargarLista() {
+    const r = await V.sb.from('campos').select('clave, nombre, privado').eq('activo', true);
+    if (r.error) { decir('No se pudo cargar: ' + r.error.message); return; }
+    campos = r.data; pintar();
+  }
+  async function refrescar() {
+    await leerClaves(true);
+    await cargarLista();
+    if (V.campos) V.campos.clear();
+    if (V.cargar) V.cargar();
+  }
+  function cerrar() { if (capa) { capa.remove(); capa = null; } }
+  function abrir() {
+    css(); cerrar(); q = '';
+    capa = document.createElement('div');
+    capa.className = 'cp-capa';
+    capa.innerHTML = '<div class="cp-caja"><div class="cp-cab"><div><b>🔒 Campos privados</b><p>Solo los ven y los llenan los administradores. A los demás no les sale ni el campo ni lo que tenga escrito.</p></div><button type="button" class="cp-x" aria-label="Cerrar">✕</button></div>'
+      + '<div class="cp-nuevo"><input type="text" class="cp-nombre" placeholder="Nombre del campo privado nuevo"><select class="cp-tipo"><option value="texto">Texto</option><option value="texto_largo">Texto largo</option><option value="numero">Número</option><option value="fecha">Fecha</option><option value="casilla">Casilla</option></select><button type="button" class="cp-b fuerte cp-crear">Crear</button></div>'
+      + '<input type="search" class="cp-q" placeholder="Buscar un campo que ya existe…"><div class="cp-msg"></div><div class="cp-lista">Cargando…</div></div>';
+    document.body.appendChild(capa);
+    capa.addEventListener('mousedown', e => { if (e.target === capa) cerrar(); });
+    capa.addEventListener('input', e => { if (e.target.classList.contains('cp-q')) { q = e.target.value; pintar(); } });
+    capa.addEventListener('click', async e => {
+      if (e.target.closest('.cp-x')) return cerrar();
+      const b = e.target.closest('[data-cp]');
+      if (b) {
+        const c = campos.find(x => x.clave === b.dataset.cp);
+        if (c.privado && !confirm('¿Quitarle lo privado a "' + c.nombre + '"? Todo el equipo va a poder ver lo que tiene escrito.')) return;
+        decir(''); b.disabled = true;
+        const r = await V.sb.rpc('campo_privado', { p_clave: c.clave, p_privado: !c.privado });
+        if (r.error) { b.disabled = false; decir(r.error.message); return; }
+        await refrescar();
+        return;
+      }
+      const n = e.target.closest('.cp-crear');
+      if (n) {
+        const inp = capa.querySelector('.cp-nombre'), nombre = inp.value.trim();
+        if (!nombre) { decir('Ponle un nombre al campo.'); return; }
+        decir(''); n.disabled = true;
+        let clave = nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'campo';
+        clave += '_' + Date.now().toString(36);
+        const r = await V.sb.from('campos').insert({ clave: clave, nombre: nombre, tipo: capa.querySelector('.cp-tipo').value, area: 'todas', aplica: 'ambos', orden: 9000, privado: true });
+        n.disabled = false;
+        if (r.error) { decir(r.error.message); return; }
+        try {
+          const kv = 'pv-campos-vistos' + PV_CONFIG.sufijo, vistos = JSON.parse(localStorage.getItem(kv) || '[]');
+          vistos.push(clave); localStorage.setItem(kv, JSON.stringify(vistos));     // que la columna salga prendida
+        } catch (x) {}
+        inp.value = '';
+        await refrescar();
+      }
+    });
+    cargarLista();
+  }
+  CP.abrir = abrir;
+
+  let viendo = false;
+  async function boton() {
+    if (viendo || !admin() || !V.sb || document.getElementById('cp-boton')) return;
+    const ref = document.getElementById('pv-recargar');
+    if (!ref) return;
+    viendo = true;
+    try {
+      if (!hay) await leerClaves(true);
+      if (hay && !document.getElementById('cp-boton') && ref.isConnected) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.id = 'cp-boton'; b.className = ref.className; b.textContent = '🔒 Campos privados';
+        b.style.width = 'auto';
+        b.addEventListener('click', abrir);
+        ref.before(b);
+      }
+    } finally { setTimeout(() => { viendo = false; }, hay ? 300 : 20000); }
+  }
+  let t = null;
+  const arrancar = () => new MutationObserver(() => { if (!t) t = setTimeout(() => { t = null; boton(); }, 250); }).observe(document.body, { childList: true, subtree: true });
+  if (document.body) arrancar(); else document.addEventListener('DOMContentLoaded', arrancar);
 })();
