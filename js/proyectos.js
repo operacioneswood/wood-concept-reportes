@@ -256,6 +256,7 @@ const VistaProyectos = {
       this.usuarios = new Map((ru.data || []).map(u => [u.id, u]));
 
       this.datos = rv.data || { proyectos: [], ops: [] };
+      if (window.CamposPrivados) await window.CamposPrivados.mezclarVista(this.datos);
       this.opsDe = new Map();
       for (const o of this.datos.ops) {
         if (!this.opsDe.has(o.padre_id)) this.opsDe.set(o.padre_id, []);
