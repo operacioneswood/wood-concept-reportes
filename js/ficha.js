@@ -1113,6 +1113,8 @@
     const URL_REPROCESOS = 'https://docs.google.com/forms/d/1OpUe0_PDWZS9CU2zfoy-TV4_4h_UsfCEnYBykO57SrI/viewform';
   // En Fábrica se consulta la hoja de respuestas, no se llena el formulario
   const URL_REPROCESOS_RESPUESTAS = 'https://docs.google.com/spreadsheets/d/1_HuLzxzEdlbs3rblSytvVFauIEgYV4bJN3C6xzXbDaA/edit';
+    const URL_MANUAL = 'https://docs.google.com/document/d/1shz9oKgalyiJV7fH-8zULff2xn3YtySx4W1Sm3ghgkY/edit';
+    const URL_LAMINAS = 'https://docs.google.com/spreadsheets/d/1PCfdPvA9k_qDJ0zinGEmsb07ZvhOb1l4LeuvNkoUS0A/edit';
     const ANDROID = /Android/i.test(navigator.userAgent);
     const INTENT_DRIVE = 'intent://drive.google.com/drive/home#Intent;scheme=https;package=com.google.android.apps.docs;S.browser_fallback_url='
       + encodeURIComponent(URL_DRIVE) + ';end';
@@ -1130,10 +1132,12 @@
       const app = (((nav.querySelector('.brand-sub') || {}).textContent) || '').toLowerCase();
       if (app.indexOf('dise') >= 0) return [
         { ico: '🎨', t: 'Muestras', u: URL_MUESTRAS },
-        { ico: '📐', t: 'Despiece', u: URL_CORTES }
+        { ico: '📐', t: 'Despiece', u: URL_CORTES },
+        { ico: '📘', t: 'Manual de detalles', u: URL_MANUAL }
       ];
       if (app.indexOf('planta') >= 0) return [
-        { ico: '📊', t: 'Reprocesos', u: URL_REPROCESOS_RESPUESTAS }
+        { ico: '📊', t: 'Reprocesos', u: URL_REPROCESOS_RESPUESTAS },
+        { ico: '🪵', t: 'Pedido de láminas MDF', u: URL_LAMINAS }
       ];
       if (app.indexOf('instal') >= 0) return [
         { ico: '📝', t: 'Reprocesos', u: URL_REPROCESOS }
