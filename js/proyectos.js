@@ -477,7 +477,7 @@ const VistaProyectos = {
     nombre += `<a class="pv-nombre"${it.origen === 'portal' ? ' style="cursor:pointer" title="Ver detalle e historial"' : ' href="https://app.clickup.com/t/' + encodeURIComponent(it.id) + '" target="_blank" rel="noopener" title="Ver detalle e historial (Ctrl+clic: abrir en ClickUp)"'}>${this._resaltar(it.nombre)}</a>`;
     nombre += this._etapaHTML(it) + this._antigHTML(it);
     if (!esOp && todas.length) {
-      nombre += `<span class="pv-nops" title="${this._esc(this._resumenOps(todas))}">⤷ ${todas.length}</span>`;
+      nombre += `<span class="pv-nops" data-abrir="${this._esc(it.id)}" style="cursor:pointer" title="${this._esc(this._resumenOps(todas))}">⤷ ${todas.length}</span>`;
       if (it.avance != null) {
         nombre += `<span class="pv-avance" title="Avance del proyecto: ${it.avance}%"><span style="width:${Math.max(0, Math.min(100, it.avance))}%"></span></span><span class="pv-avance-n">${it.avance}%</span>`;
       }
