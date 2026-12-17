@@ -1673,3 +1673,94 @@
     else revisar();
   } catch (e) { /* es un extra: nunca debe romper la bitácora */ }
 })();
+
+
+// ── Después del cambio: fuera los avisos y botones de ClickUp ────────────────
+// No hace nada mientras ClickUp siga siendo el oficial. Se activa solo cuando config.portal_oficial = true.
+(function () {
+  try {
+    const LLAVES = ['wc_oficial', 'wp_oficial', 'wi_oficial'];
+    let prendido = false;
+    const FRASES = [
+      [/,? que se mantiene al día con ClickUp/g, ''],
+      [/Confirmar y sincronizar con ClickUp/g, 'Confirmar y guardar'],
+      [/sincronizar con ClickUp/gi, 'guardar'],
+      [/Al aplicar se guarda a tu nombre (y también se copia a ClickUp|solo en la bitácora \(no se copia a ClickUp\))\./g, 'Al aplicar se guarda a tu nombre.'],
+      [/Si está en ClickUp,\s*/g, ''],
+      [/también se borra allá/g, 'se borra para todos'],
+      [/Lo que esté en ClickUp/g, 'Lo que borres aquí'],
+      [/Fecha en ClickUp:/g, 'Fecha límite:'],
+      [/Fecha ClickUp/g, 'Fecha límite'],
+      [/Error al actualizar ClickUp/g, 'No se pudo guardar'],
+      [/Campo ClickUp/g, 'Campo'],
+      [/¿Quitar esta fecha también en ClickUp\?/g, '¿Quitar esta fecha?'],
+      [/Sincroniza con ClickUp para ver/g, 'Actualiza para ver'],
+      [/Carga datos de ClickUp/g, 'Carga los datos'],
+      [/ también en ClickUp/g, ''],
+      [/(en|de|según|con|a) ClickUp/g, (m, p) => p + ' la Bitácora'],
+      [/ClickUp/g, 'la Bitácora'],
+    ];
+    const limpio = s => FRASES.reduce((t, f) => t.replace(f[0], f[1]), s);
+    // lo que escribió la gente (nombres, comentarios, celdas) no se toca
+    const AJENO = 'textarea, input, [contenteditable], .pv-nombre, .pv-texto, .fi-com, .fi-comentario, .fi-desc, .fi-hilo, .wc-ag-msgs .yo, script, style';
+    function texto(n) {
+      if (!n.nodeValue || n.nodeValue.indexOf('ClickUp') < 0 && n.nodeValue.indexOf('se borra allá') < 0) return;
+      const p = n.parentElement;
+      if (!p || p.closest(AJENO)) return;
+      n.nodeValue = limpio(n.nodeValue);
+    }
+    function elemento(el) {
+      if (el.matches('a[href*="app.clickup.com"]')) {
+        if (el.classList.contains('pv-nombre')) { el.removeAttribute('href'); el.removeAttribute('target'); el.style.cursor = 'pointer'; el.title = 'Ver detalle e historial'; }
+        else if (el.classList.contains('fi-enlace')) el.style.display = 'none';
+      }
+      if (el.classList.contains('settings-title') && /Conexión ClickUp/.test(el.textContent)) {
+        const s = el.closest('.settings-section'); if (s) s.style.display = 'none';
+      }
+      const t = el.getAttribute('title');
+      if (t && t.indexOf('ClickUp') >= 0 && !el.classList.contains('pv-nombre')) el.title = limpio(t);
+    }
+    function barrer(raiz) {
+      if (raiz.nodeType === 3) { texto(raiz); return; }
+      if (raiz.nodeType !== 1) return;
+      elemento(raiz);
+      raiz.querySelectorAll('a[href*="app.clickup.com"], .settings-title, [title*="ClickUp"]').forEach(elemento);
+      const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT);
+      let n; while ((n = w.nextNode())) texto(n);
+    }
+    function prender() {
+      if (prendido) return;
+      prendido = true;
+      const st = document.createElement('style');
+      st.textContent = '.pv-chip-lectura, .rp-cu { display: none !important; }';
+      document.head.appendChild(st);
+      ['alert', 'confirm'].forEach(k => {
+        const o = window[k].bind(window);
+        window[k] = m => o(typeof m === 'string' ? limpio(m) : m);
+      });
+      barrer(document.body);
+      new MutationObserver(ms => ms.forEach(m => {
+        if (m.type === 'characterData') texto(m.target);
+        else if (m.type === 'attributes') elemento(m.target);
+        else m.addedNodes.forEach(barrer);
+      })).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['href', 'title'] });
+    }
+    const recordado = () => { try { return LLAVES.some(k => localStorage.getItem(k) === '1'); } catch (e) { return false; } };
+    function arrancar() {
+      if (recordado()) prender();
+      let vueltas = 0;
+      (function preguntar() {
+        let sb = null;
+        try { if (typeof VistaProyectos !== 'undefined') sb = VistaProyectos.sb; } catch (e) {}
+        if (!sb) { if (!prendido && ++vueltas < 20) setTimeout(preguntar, 1500); return; }
+        sb.from('config').select('valor').eq('clave', 'portal_oficial').maybeSingle().then(r => {
+          if (r && r.data && r.data.valor === true) {
+            try { localStorage.setItem('wc_oficial', '1'); } catch (e) {}
+            prender();
+          } else if (!prendido && ++vueltas < 20) setTimeout(preguntar, 15000);
+        }, () => {});
+      })();
+    }
+    if (document.body) arrancar(); else document.addEventListener('DOMContentLoaded', arrancar);
+  } catch (e) { console.warn('sin ClickUp:', e); }
+})();
