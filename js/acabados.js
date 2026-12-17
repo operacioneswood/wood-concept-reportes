@@ -84,7 +84,7 @@
           const e = est.get(o.estado) || { nombre: o.estado, color: '#87909e' };
           // Solo de ASIGNADO hasta antes de EMPAQUE. En una pausa cuenta el estado en el que iba.
           const base = est.get(o.estado_base || o.estado) || e;
-          if (e.tipo === 'cerrado' || e.tipo === 'cancelado') continue;
+          if (e.tipo === 'cerrado' || e.tipo === 'cancelado' || o.estado === 'pendiente por obra') continue;
           if (!(base.orden >= est.get('asignado').orden && base.orden < est.get('empaque').orden)) continue;
           const p = proy.get(o.padre_id);
           nuevas.push({ id: o.id, nombre: o.nombre, op: val.no_op || '', proyecto: p ? p.nombre : 'Sin proyecto',
