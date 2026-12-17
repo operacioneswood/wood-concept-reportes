@@ -16,7 +16,23 @@
   const sinDefinir = v => /^(|por definir|sin definir|pendiente|pendiente por definir|acabado por definir|x+|-+|\?+)$/.test(N(v));
   const enPlanta = !!document.getElementById('panel-subtabs');
 
-  let root = null, filas = [], sugerencias = [], falla = null, leido = false, leyendo = null;
+  let root = null, filas = [], porProyecto = new Map(), falla = null, leido = false, leyendo = null;
+
+  // Se sugiere solo lo que ya hay en otras OPs del mismo proyecto
+  function anotar(mapa, pid, a) {
+    if (sinDefinir(a)) return;
+    const t = String(a).trim(), k = N(t);
+    if (t.length > 120) return;
+    if (!mapa.has(pid)) mapa.set(pid, new Map());
+    const m = mapa.get(pid);
+    m.set(k, { t, n: (m.has(k) ? m.get(k).n : 0) + 1 });
+  }
+  function sugHtml(pid) {
+    const m = porProyecto.get(pid);
+    if (!m || !m.size) return '';
+    return '<span>En este proyecto:</span>' + [...m.values()].sort((a, b) => b.n - a.n).slice(0, 4)
+      .map(s => '<button type="button" class="acab-sug" title="Usar este acabado">' + E(s.t) + '</button>').join('');
+  }
   let ver = enPlanta ? 'fabrica' : 'todas', q = '';
 
   function css() {
@@ -42,6 +58,11 @@
       .acab-in:focus, .acab-q:focus { outline: none; border-color: #8a5a3b; }
       .acab-ok { border: 0; border-radius: 10px; padding: 9px 14px; background: #8a5a3b; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
       .acab-ok:disabled { opacity: .5; cursor: default; }
+      .acab-sugs { flex-basis: 100%; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: flex-end; font-size: 12px; }
+      .acab-sugs:empty { display: none; }
+      .acab-sugs span { opacity: .6; }
+      .acab-sug { border: 1px dashed rgba(138,90,59,.55); background: rgba(138,90,59,.07); color: inherit; border-radius: 999px; padding: 5px 11px; font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
+      .acab-sug:hover { background: rgba(138,90,59,.18); }
       .acab-msg { flex-basis: 100%; font-size: 12px; color: #b3261e; }
       .acab-fila.lista { opacity: .55; }
       .acab-vacio { padding: 40px 10px; text-align: center; opacity: .65; }
@@ -73,26 +94,33 @@
         const est = new Map((re.data || []).map(e => [e.clave, e]));
         const d = rv.data || {};
         const proy = new Map((d.proyectos || []).map(p => [p.id, p]));
-        const sug = new Map(), nuevas = [];
+        const nuevas = [];
         for (const o of d.ops || []) {
           const val = o.valores || {}, a = val.acabado;
-          if (!sinDefinir(a)) {
-            const t = String(a).trim(), k = N(t);
-            if (t.length < 80) sug.set(k, { t, n: (sug.has(k) ? sug.get(k).n : 0) + 1 });
-            continue;
-          }
+          if (!sinDefinir(a)) continue;
           const e = est.get(o.estado) || { nombre: o.estado, color: '#87909e' };
           // Solo de ASIGNADO hasta antes de EMPAQUE. En una pausa cuenta el estado en el que iba.
           const base = est.get(o.estado_base || o.estado) || e;
           if (e.tipo === 'cerrado' || e.tipo === 'cancelado' || o.estado === 'pendiente por obra') continue;
           if (!(base.orden >= est.get('asignado').orden && base.orden < est.get('empaque').orden)) continue;
           const p = proy.get(o.padre_id);
-          nuevas.push({ id: o.id, nombre: o.nombre, op: val.no_op || '', proyecto: p ? p.nombre : 'Sin proyecto',
+          nuevas.push({ id: o.id, pid: o.padre_id, nombre: o.nombre, op: val.no_op || '', proyecto: p ? p.nombre : 'Sin proyecto',
                         estado: e.nombre, color: e.color, etapa: base.etapa === 'diseno' ? 'diseno' : 'fabrica' });
         }
         nuevas.sort((a, b) => a.proyecto.localeCompare(b.proyecto, 'es') || String(a.op || a.nombre).localeCompare(String(b.op || b.nombre), 'es', { numeric: true }));
         filas = nuevas;
-        sugerencias = [...sug.values()].sort((a, b) => b.n - a.n).slice(0, 60).map(x => x.t);
+        // incluye las OPs ya completadas de esos proyectos: también dicen qué acabado llevan
+        const todas = new Map((d.ops || []).map(o => [o.id, o]));
+        const pids = [...new Set(nuevas.map(f => f.pid))];
+        if (pids.length) {
+          try {
+            const rc = await V.sb.from('items').select('id, padre_id, estado, valores').eq('tipo', 'op').eq('estado', 'completado').in('padre_id', pids);
+            (rc.data || []).forEach(o => todas.set(o.id, o));
+          } catch (e2) {}
+        }
+        const mapa = new Map();
+        todas.forEach(o => { if (o.estado !== 'cancelado') anotar(mapa, o.padre_id, (o.valores || {}).acabado); });
+        porProyecto = mapa;
         falla = null; leido = true;
       } catch (e) {
         falla = e.message === 'sesion' ? 'sesion' : (e.message || String(e));
@@ -124,18 +152,19 @@
       <div class="acab-grupo">
         <div class="acab-proy"><span>${E(p)}</span><small>${fs.length} OP${fs.length !== 1 ? 's' : ''}</small></div>
         ${fs.map(f => `
-          <div class="acab-fila" data-id="${E(f.id)}">
+          <div class="acab-fila" data-id="${E(f.id)}" data-pid="${E(f.pid)}">
             <div class="acab-info">
               ${f.op ? `<span class="acab-op">${E(f.op)}</span>` : ''}
               <span class="acab-nom">${E(f.nombre)}</span>
               <span class="acab-est" style="background:${E(f.color)}">${E(f.estado)}</span>
             </div>
             <div class="acab-ed">
-              <input class="acab-in" list="acab-sug" placeholder="Escribe el acabado">
+              <input class="acab-in" placeholder="Escribe el acabado" autocomplete="off">
               <button type="button" class="acab-ok" disabled>Guardar</button>
             </div>
+            <div class="acab-sugs">${sugHtml(f.pid)}</div>
           </div>`).join('')}
-      </div>`).join('') + '<datalist id="acab-sug">' + sugerencias.map(s => `<option value="${E(s)}">`).join('') + '</datalist>';
+      </div>`).join('');
   }
 
   async function guardar(fila) {
@@ -166,6 +195,10 @@
       if (V.visible && typeof V.dibujar === 'function') V.dibujar();
     }
     filas = filas.filter(f => f.id !== id);
+    anotar(porProyecto, fila.dataset.pid, valor);
+    root.querySelectorAll('.acab-fila').forEach(x => {
+      if (x !== fila && x.dataset.pid === fila.dataset.pid) x.querySelector('.acab-sugs').innerHTML = sugHtml(x.dataset.pid);
+    });
     contar();
     i.value = ''; b.textContent = '✓ Guardado'; fila.classList.add('lista');
     setTimeout(() => {
@@ -196,6 +229,13 @@
       root.addEventListener('click', e => {
         const c = e.target.closest('[data-acab-ver]');
         if (c) { ver = c.dataset.acabVer; root.querySelectorAll('[data-acab-ver]').forEach(x => x.classList.toggle('on', x === c)); lista(); return; }
+        const s = e.target.closest('.acab-sug');
+        if (s) {
+          const f = s.closest('.acab-fila'), i = f.querySelector('.acab-in');
+          if (i.disabled) return;
+          i.value = s.textContent; f.querySelector('.acab-ok').disabled = false; i.focus();
+          return;
+        }
         const b = e.target.closest('.acab-ok');
         if (b && !b.disabled) guardar(b.closest('.acab-fila'));
       });
