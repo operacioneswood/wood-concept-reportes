@@ -169,3 +169,7 @@
   html body .pv-tabla .pv-caret-btn .pv-caret { font-size: 20px; color: inherit; }
   html body .pv-tabla .pv-caret-vacio { width: 37px; }
 }
+
+
+/* Títulos de las columnas en mayúscula */
+.pv-tabla thead .pv-th { text-transform: uppercase; }
