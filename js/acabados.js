@@ -82,10 +82,13 @@
             continue;
           }
           const e = est.get(o.estado) || { nombre: o.estado, color: '#87909e' };
-          if (e.tipo === 'cerrado' || e.etapa === 'instalacion') continue;
+          // Solo de ASIGNADO hasta antes de EMPAQUE. En una pausa cuenta el estado en el que iba.
+          const base = est.get(o.estado_base || o.estado) || e;
+          if (e.tipo === 'cerrado' || e.tipo === 'cancelado') continue;
+          if (!(base.orden >= est.get('asignado').orden && base.orden < est.get('empaque').orden)) continue;
           const p = proy.get(o.padre_id);
           nuevas.push({ id: o.id, nombre: o.nombre, op: val.no_op || '', proyecto: p ? p.nombre : 'Sin proyecto',
-                        estado: e.nombre, color: e.color, etapa: e.etapa === 'diseno' ? 'diseno' : 'fabrica' });
+                        estado: e.nombre, color: e.color, etapa: base.etapa === 'diseno' ? 'diseno' : 'fabrica' });
         }
         nuevas.sort((a, b) => a.proyecto.localeCompare(b.proyecto, 'es') || String(a.op || a.nombre).localeCompare(String(b.op || b.nombre), 'es', { numeric: true }));
         filas = nuevas;
