@@ -1188,6 +1188,8 @@
   const URL_REPROCESOS_RESPUESTAS = 'https://docs.google.com/spreadsheets/d/1_HuLzxzEdlbs3rblSytvVFauIEgYV4bJN3C6xzXbDaA/edit';
     const URL_MANUAL = 'https://docs.google.com/document/d/1shz9oKgalyiJV7fH-8zULff2xn3YtySx4W1Sm3ghgkY/edit';
     const URL_LAMINAS = 'https://docs.google.com/spreadsheets/d/1PCfdPvA9k_qDJ0zinGEmsb07ZvhOb1l4LeuvNkoUS0A/edit';
+    const URL_CHAPILLAS = 'https://docs.google.com/spreadsheets/d/1AdekaMlSwKWrKMwT5jpVhV2-Zqf1Ej0LvwW6JEZPQl4/edit';
+    const MOVIL = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     const ANDROID = /Android/i.test(navigator.userAgent);
     const INTENT_DRIVE = 'intent://drive.google.com/drive/home#Intent;scheme=https;package=com.google.android.apps.docs;S.browser_fallback_url='
       + encodeURIComponent(URL_DRIVE) + ';end';
@@ -1205,16 +1207,56 @@
       const app = (((nav.querySelector('.brand-sub') || {}).textContent) || '').toLowerCase();
       if (app.indexOf('dise') >= 0) return [
         { ico: '📐', t: 'Despiece', u: URL_CORTES },
-        { ico: '📘', t: 'Manual de detalles', u: URL_MANUAL }
+        { ico: '📘', t: 'Manual de detalles', u: URL_MANUAL },
+        { ico: '📦', t: 'Inventario de chapillas', u: URL_CHAPILLAS }
       ];
       if (app.indexOf('planta') >= 0) return [
         { ico: '📊', t: 'Reprocesos', u: URL_REPROCESOS_RESPUESTAS },
-        { ico: '🪵', t: 'Pedido de láminas MDF', u: URL_LAMINAS }
+        { ico: '🪵', t: 'Pedido de láminas MDF', u: URL_LAMINAS },
+        { ico: '📦', t: 'Inventario de chapillas', u: URL_CHAPILLAS }
       ];
       if (app.indexOf('instal') >= 0) return [
         { ico: '📝', t: 'Reprocesos', u: URL_REPROCESOS }
       ];
       return [];
+    }
+
+    // Documentos, hojas y formularios de Google se ven en una ventana encima de la bitácora (en el celular se abren como siempre)
+    function paraVentana(u) {
+      if (/\/forms\//.test(u)) return u + (u.indexOf('?') < 0 ? '?embedded=true' : '&embedded=true');
+      if (/\/(spreadsheets|document)\//.test(u)) return u.replace(/\/edit.*$/, '/edit?rm=minimal');
+      return u;
+    }
+    function verEnVentana(u, titulo) {
+      const previo = document.querySelector('.wcg'); if (previo) previo.remove();
+      if (!document.getElementById('wcg-css')) {
+        const st = document.createElement('style'); st.id = 'wcg-css';
+        st.textContent = '.wcg{position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:20px}'
+          + '.wcg-caja{background:#fff;color:#111;border-radius:10px;width:min(1300px,100%);height:100%;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.4)}'
+          + '.wcg-cab{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid #e5e7eb;background:#f8fafc}'
+          + '.wcg-nom{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}'
+          + '.wcg-ayuda{font-size:12px;color:#64748b}'
+          + '.wcg-btn{border:1px solid #cbd5e1;background:#fff;color:#111;border-radius:6px;padding:6px 10px;font-size:13px;cursor:pointer;text-decoration:none;white-space:nowrap}'
+          + '.wcg-btn:hover{background:#eef2f7}.wcg-cuerpo{flex:1;min-height:0;position:relative;background:#f1f5f9}'
+          + '.wcg-cuerpo>*{position:absolute;inset:0;width:100%;height:100%;border:0}.wcg-cargando{display:flex;align-items:center;justify-content:center;color:#475569}'
+          + '@media (max-width:900px){.wcg-ayuda{display:none}}@media (max-width:700px){.wcg{padding:0}.wcg-caja{border-radius:0}}';
+        document.head.appendChild(st);
+      }
+      const esc2 = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const ov = document.createElement('div'); ov.className = 'wcg';
+      ov.innerHTML = '<div class="wcg-caja" role="dialog" aria-label="' + esc2(titulo) + '"><div class="wcg-cab"><b class="wcg-nom">' + esc2(titulo) + '</b>'
+        + '<span class="wcg-ayuda">Si no carga, usa “Abrir en otra pestaña”</span>'
+        + '<a class="wcg-btn" href="' + esc2(u) + '" target="_blank" rel="noopener">↗ Abrir en otra pestaña</a>'
+        + '<button type="button" class="wcg-btn wcg-x" aria-label="Cerrar">✕</button></div>'
+        + '<div class="wcg-cuerpo"><div class="wcg-cargando">Abriendo…</div><iframe title="' + esc2(titulo) + '" allow="clipboard-write"></iframe></div></div>';
+      document.body.appendChild(ov);
+      const fr = ov.querySelector('iframe');
+      fr.style.background = 'transparent';
+      fr.src = paraVentana(u);
+      const tecla = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); cierra(); } };
+      function cierra() { document.removeEventListener('keydown', tecla, true); ov.remove(); }
+      document.addEventListener('keydown', tecla, true);
+      ov.addEventListener('click', ev => { if (ev.target === ov || (ev.target.closest && ev.target.closest('.wcg-x'))) cierra(); });
     }
 
     function abrirDrive(e) {
@@ -1240,7 +1282,7 @@
         menu.setAttribute('role', 'menu');
         menu.innerHTML = '<a role="menuitem" href="' + URL_DRIVE + '" target="_blank" rel="noopener" data-drive="1">' + SVG(20, 18) + '<span>Google Drive</span></a>'
           + '<div class="nd-sep"></div>'
-          + lista.map(x => '<a role="menuitem" href="' + x.u + '" target="_blank" rel="noopener"><span class="nd-ico">' + x.ico + '</span><span>' + x.t + '</span></a>').join('');
+          + lista.map(x => '<a role="menuitem" href="' + x.u + '" target="_blank" rel="noopener" data-ver="1" data-tit="' + x.t + '"><span class="nd-ico">' + x.ico + '</span><span>' + x.t + '</span></a>').join('');
         document.body.appendChild(menu);
       }
 
@@ -1261,6 +1303,8 @@
         menu.addEventListener('click', function (e) {
           const a = e.target.closest && e.target.closest('a[data-drive]');
           if (a) abrirDrive(e);
+          const v = e.target.closest && e.target.closest('a[data-ver]');
+          if (v && !MOVIL && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); verEnVentana(v.getAttribute('href'), v.getAttribute('data-tit') || 'Archivo'); }
           cerrar();
         });
         document.addEventListener('click', function (e) { if (!menu.contains(e.target)) cerrar(); });
