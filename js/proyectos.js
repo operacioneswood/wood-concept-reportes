@@ -413,12 +413,18 @@ const VistaProyectos = {
     try {
       const w = this.raiz.querySelector('.pv-tabla-wrap');
       if (w && ancla) {
-        const fila = [...w.querySelectorAll('tr.pv-fila')].find(r => r.dataset.id === ancla.id);
-        if (fila) {
+        // Otros módulos (vistas, filtros…) añaden sus barras justo después de dibujar: se corrige cuando ya
+        // están puestas, antes de que el navegador pinte, para que no se vea ningún salto
+        const acomodar = () => {
+          const w2 = this.raiz.querySelector('.pv-tabla-wrap');
+          const fila = w2 && [...w2.querySelectorAll('tr.pv-fila')].find(r => r.dataset.id === ancla.id);
+          if (!fila) return;
           let d = fila.getBoundingClientRect().top - ancla.top;
-          if (Math.abs(d) > 1) { w.scrollTop += d; d = fila.getBoundingClientRect().top - ancla.top; }
+          if (Math.abs(d) > 1) { w2.scrollTop += d; d = fila.getBoundingClientRect().top - ancla.top; }
           if (Math.abs(d) > 1) window.scrollBy(0, d);
-        }
+        };
+        requestAnimationFrame(acomodar);
+        setTimeout(acomodar, 150);
       }
       if (w && this._entran) {      // las OPs recién abiertas aparecen suavemente
         let f = [...w.querySelectorAll('tr.pv-fila')].find(r => r.dataset.id === this._entran);
