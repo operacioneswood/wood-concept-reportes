@@ -5,7 +5,7 @@
 
 /* ── Reset ── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html { font-size: 14px; }
+html { font-size: 14px; overflow-y: scroll; }   /* la barra lateral siempre está: la pantalla no se corre al cambiar de pestaña */
 body {
   font-family: 'Inter', 'DM Sans', sans-serif;
   background: var(--bg);
@@ -3337,3 +3337,23 @@ body {
   cursor: pointer;
 }
 .cmp-tp-des-sel:focus { outline: none; box-shadow: 0 0 0 2px var(--blue-200,#bae6fd); }
+
+
+/* ── Menú "Más" de la barra superior ── */
+.nav-mas { position: relative; }
+.nav-mas-btn {
+  background: none; border: none; padding: 6px 14px; border-radius: 6px;
+  font-family: 'Inter', 'DM Sans', sans-serif; font-size: 13px; font-weight: 500;
+  color: var(--muted); cursor: pointer; white-space: nowrap;
+  transition: background .15s, color .15s;
+}
+.nav-mas-btn:hover { background: var(--divider); color: var(--text); }
+.nav-mas-btn.active { background: var(--text); color: #fff; }
+.nav-mas-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; min-width: 200px;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.14); z-index: 120;
+}
+.nav-mas-menu[hidden] { display: none; }
+.nav-mas-menu .nav-btn { text-align: left; }
