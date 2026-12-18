@@ -1110,7 +1110,6 @@
 (function () {
   try {
     const URL_DRIVE = 'https://drive.google.com/drive/home';
-    const URL_MUESTRAS = 'https://docs.google.com/forms/d/1ImkpkqrflV_QVacyQX9tiiLUz9I7MF6vtH0vfwncqH4/viewform';
     const URL_CORTES = 'https://docs.google.com/spreadsheets/d/1ydKeW42hPChBZM4iKB2rrll3W9B5ec8VXuSaAKMl1p8/edit';
     const URL_REPROCESOS = 'https://docs.google.com/forms/d/1OpUe0_PDWZS9CU2zfoy-TV4_4h_UsfCEnYBykO57SrI/viewform';
   // En Fábrica se consulta la hoja de respuestas, no se llena el formulario
@@ -1133,7 +1132,6 @@
     function extras(nav) {
       const app = (((nav.querySelector('.brand-sub') || {}).textContent) || '').toLowerCase();
       if (app.indexOf('dise') >= 0) return [
-        { ico: '🎨', t: 'Muestras', u: URL_MUESTRAS },
         { ico: '📐', t: 'Despiece', u: URL_CORTES },
         { ico: '📘', t: 'Manual de detalles', u: URL_MANUAL }
       ];
