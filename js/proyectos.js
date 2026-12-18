@@ -362,7 +362,7 @@ const VistaProyectos = {
       </div>
 
       <div class="pv-barra">
-        <input type="search" id="pv-buscar" class="pv-buscar" placeholder="Buscar en nombre, descripción y campos…" value="${this._esc(this.ui.buscar)}">
+        <input type="search" id="pv-buscar" class="pv-buscar" enterkeyhint="search" placeholder="Buscar en nombre, descripción y campos…" value="${this._esc(this.ui.buscar)}">
         <button class="pv-toggle ${this.ui.yo ? 'on' : ''}" id="pv-yo" title="Solo lo asignado a ti">👤 Yo</button>
         <button class="pv-toggle ${this.ui.cerrados ? 'on' : ''}" id="pv-cerrados" title="Incluir proyectos terminados y OPs completadas">Mostrar cerrados</button>
         <span class="pv-espacio"></span>
@@ -741,6 +741,17 @@ const VistaProyectos = {
         b.focus(); b.setSelectionRange(b.value.length, b.value.length);
       }, 200);
     });
+    // Al tocar la lupa / Enter del teclado: se busca al instante y el teclado se esconde
+    buscar.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter') return;
+      ev.preventDefault();
+      clearTimeout(this._tBuscar);
+      this.ui.buscar = buscar.value;
+      this.dibujar();
+      const b = this.raiz.querySelector('#pv-buscar');
+      if (b) b.blur();
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    });
     r.querySelector('#pv-yo').onclick = () => { this.ui.yo = !this.ui.yo; this._guardarUI(); this.dibujar(); };
     r.querySelector('#pv-cerrados').onclick = async () => {
       this.ui.cerrados = !this.ui.cerrados; this._guardarUI();
@@ -904,3 +915,9 @@ document.addEventListener('DOMContentLoaded', () => VistaProyectos.init());
   }
   if (document.body) arrancar(); else document.addEventListener('DOMContentLoaded', arrancar);
 })();
+
+// En cualquier buscador de la página (Fábrica, Instalación, Diseño): al tocar la lupa del teclado se esconde el teclado
+document.addEventListener('keydown', function (ev) {
+  const el = ev.target;
+  if (ev.key === 'Enter' && el && el.tagName === 'INPUT' && el.type === 'search') setTimeout(function () { try { el.blur(); } catch (e) { /* nada */ } }, 60);
+}, true);
