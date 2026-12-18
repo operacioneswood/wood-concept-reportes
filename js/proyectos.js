@@ -255,6 +255,8 @@ const VistaProyectos = {
       if (rc.data) rc.data.forEach(c => this.campos.set(c.clave, c));
       this.usuarios = new Map((ru.data || []).map(u => [u.id, u]));
 
+      const sinHora = (k, v) => (k === 'hora' ? undefined : v);
+      const antes = this.datos ? JSON.stringify(this.datos, sinHora) : null;   // para no redibujar si nada cambió
       this.datos = rv.data || { proyectos: [], ops: [] };
       if (window.CamposPrivados) await window.CamposPrivados.mezclarVista(this.datos);
       this.opsDe = new Map();
@@ -262,6 +264,7 @@ const VistaProyectos = {
         if (!this.opsDe.has(o.padre_id)) this.opsDe.set(o.padre_id, []);
         this.opsDe.get(o.padre_id).push(o);
       }
+      this._igual = antes !== null && antes === JSON.stringify(this.datos, sinHora);
       this._error = null;
     } catch (e) {
       console.error(e);
@@ -277,7 +280,17 @@ const VistaProyectos = {
       this.cargando = false;
     }
     this._reint = 0;
-    if (this.visible) this.dibujar();
+    if (this.visible) {
+      if (this._igual && this.datos) {
+        // nada cambió: no se redibuja (evita el salto de pantalla); solo se actualiza la hora
+        try {
+          const s = this.raiz.querySelector('.pv-sub');
+          const h = this.datos.hora ? this._hora(this.datos.hora) : '';
+          if (s && s.firstChild && s.firstChild.nodeType === 3 && h) s.firstChild.nodeValue = s.firstChild.nodeValue.replace(/actualizado a las [\s\S]*?(\n\s*)$/, 'actualizado a las ' + h + '$1');
+        } catch (e) { /* nada */ }
+      } else this.dibujar();
+    }
+    this._igual = false;
   },
 
   // ── Estado de la vista (se guarda en este navegador) ─────
@@ -322,6 +335,7 @@ const VistaProyectos = {
     const total = grupos.reduce((s, g) => s + g.filas.length, 0);
     const scroll = this.raiz.querySelector('.pv-tabla-wrap');
     const pos = scroll ? { x: scroll.scrollLeft, y: scroll.scrollTop } : null;
+    const paginaY = window.scrollY;
 
     const hora = this.datos.hora ? this._hora(this.datos.hora) : '';
     this.raiz.innerHTML = `
@@ -370,6 +384,7 @@ const VistaProyectos = {
       const w = this.raiz.querySelector('.pv-tabla-wrap');
       w.scrollLeft = pos.x; w.scrollTop = pos.y;
     }
+    if (window.scrollY !== paginaY) window.scrollTo(0, paginaY);   // la página no salta al redibujar
     this._eventos();
     this._pegarFijas();
   },
