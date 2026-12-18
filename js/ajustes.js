@@ -76,10 +76,23 @@
 
   const original = V.cargar;
   V.cargar = async function () {
-    if (!this.cargando) {                                // volver a leer estados, colores y opciones
-      this.estados.proyecto.clear();
-      this.estados.op.clear();
-      this.campos.clear();
+    // Estados, colores y opciones: se leen primero y se cambian de golpe. Si la lectura falla se quedan
+    // los de antes (antes se vaciaban primero y, si algo fallaba, toda la tabla se veía en gris).
+    if (!this.cargando && this.sb) {
+      try {
+        const [re, rc] = await Promise.all([
+          this.sb.from('estados').select('aplica, clave, nombre, color, orden, tipo, etapa'),
+          this.sb.from('campos').select('clave, nombre, tipo, opciones'),
+        ]);
+        if (!re.error && re.data && re.data.length) {
+          this.estados.proyecto.clear(); this.estados.op.clear();
+          re.data.forEach(e => { if (this.estados[e.aplica]) this.estados[e.aplica].set(e.clave, e); });
+        }
+        if (!rc.error && rc.data && rc.data.length) {
+          this.campos.clear();
+          rc.data.forEach(c => this.campos.set(c.clave, c));
+        }
+      } catch (e) { console.warn('ajustes:', e); }
     }
     let meta = null;
     try { meta = await leerMeta(); if (meta) aplicarColumnas(meta); } catch (e) { console.warn('ajustes:', e); }
