@@ -345,6 +345,20 @@ const VistaProyectos = {
     const pos = scroll ? { x: scroll.scrollLeft, y: scroll.scrollTop } : null;
     const paginaY = window.scrollY;
 
+    // Ancla: la fila que se está mirando (o la que se tocó) se queda donde estaba aunque cambie lo de arriba
+    let ancla = null;
+    try {
+      const w0 = this.raiz.querySelector('.pv-tabla-wrap');
+      if (w0) {
+        const wr = w0.getBoundingClientRect();
+        const filas0 = [...w0.querySelectorAll('tr.pv-fila')];
+        let f0 = this._anclaId ? filas0.find(r => r.dataset.id === this._anclaId) : null;
+        if (!f0) f0 = filas0.find(r => { const b = r.getBoundingClientRect(); return b.top >= Math.max(wr.top, 0) + 36 && b.top < window.innerHeight; });
+        if (f0) ancla = { id: f0.dataset.id, top: f0.getBoundingClientRect().top };
+      }
+    } catch (e) { ancla = null; }
+    this._anclaId = null;
+
     const hora = this.datos.hora ? this._hora(this.datos.hora) : '';
     this.raiz.innerHTML = `
       <div class="pv-encabezado">
@@ -395,6 +409,23 @@ const VistaProyectos = {
     if (window.scrollY !== paginaY) window.scrollTo(0, paginaY);   // la página no salta al redibujar
     this._eventos();
     this._pegarFijas();
+
+    try {
+      const w = this.raiz.querySelector('.pv-tabla-wrap');
+      if (w && ancla) {
+        const fila = [...w.querySelectorAll('tr.pv-fila')].find(r => r.dataset.id === ancla.id);
+        if (fila) {
+          let d = fila.getBoundingClientRect().top - ancla.top;
+          if (Math.abs(d) > 1) { w.scrollTop += d; d = fila.getBoundingClientRect().top - ancla.top; }
+          if (Math.abs(d) > 1) window.scrollBy(0, d);
+        }
+      }
+      if (w && this._entran) {      // las OPs recién abiertas aparecen suavemente
+        let f = [...w.querySelectorAll('tr.pv-fila')].find(r => r.dataset.id === this._entran);
+        while (f && (f = f.nextElementSibling) && f.classList.contains('pv-op')) f.classList.add('pv-entra');
+      }
+    } catch (e) { /* nada */ }
+    this._entran = null;
   },
 
   // ── Columnas fijadas: se quedan junto al nombre al deslizar (preferencia de este equipo) ──
@@ -804,6 +835,7 @@ const VistaProyectos = {
       if (a) {
         const id = a.dataset.abrir;
         if (this.ui.abiertos.has(id)) this.ui.abiertos.delete(id); else this.ui.abiertos.add(id);
+        this._anclaId = id; this._entran = this.ui.abiertos.has(id) ? id : null;
         this._guardarUI(); this.dibujar(); return;
       }
       const th = e.target.closest('[data-orden]');
@@ -921,3 +953,9 @@ document.addEventListener('keydown', function (ev) {
   const el = ev.target;
   if (ev.key === 'Enter' && el && el.tagName === 'INPUT' && el.type === 'search') setTimeout(function () { try { el.blur(); } catch (e) { /* nada */ } }, 60);
 }, true);
+
+(function () {
+  const s = document.createElement('style');
+  s.textContent = '@keyframes pvEntra{from{opacity:0}to{opacity:1}} tr.pv-entra{animation:pvEntra .22s ease-out}';
+  document.head.appendChild(s);
+})();
