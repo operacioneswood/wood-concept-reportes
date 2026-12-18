@@ -664,7 +664,68 @@
     if (F && F.id === itemId) await recargar(); else refrescarTabla();
   }
 
-  async function abrirAdjunto(ruta) {
+  // ── Visor de PDF dentro de la bitácora ──────────────────
+  // Los PDF se ven en una ventana encima de la pantalla, con botones para abrirlos completos en otra
+  // pestaña o descargarlos. En el celular se abren como siempre (el celular no muestra PDF dentro de una página).
+  const MOVIL = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const esPdf = t => /\.pdf(?:$|[?#\s])/i.test(String(t || ''));
+  const nombreDeRuta = r => { try { return decodeURIComponent(String(r).split('/').pop()).replace(/^\d{10,}-/, ''); } catch (x) { return 'archivo.pdf'; } };
+  const urlFirmada = async ruta => { const r = await V.sb.storage.from('portal-adjuntos').createSignedUrl(ruta, 300); if (r.error) throw r.error; return r.data.signedUrl; };
+  let visorAbierto = null;
+  function cerrarVisor() {
+    if (!visorAbierto) return;
+    const v = visorAbierto; visorAbierto = null;
+    document.removeEventListener('keydown', v.tecla, true);
+    if (v.obj) URL.revokeObjectURL(v.obj);
+    v.ov.remove();
+  }
+  function visor(obtenerUrl, nombre) {
+    cerrarVisor();
+    if (!document.getElementById('wcv-css')) {
+      const st = document.createElement('style'); st.id = 'wcv-css';
+      st.textContent = '.wcv{position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:20px}'
+        + '.wcv-caja{background:#fff;color:#111;border-radius:10px;width:min(1100px,100%);height:100%;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.4)}'
+        + '.wcv-cab{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid #e5e7eb;background:#f8fafc}'
+        + '.wcv-nom{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}'
+        + '.wcv-btn{border:1px solid #cbd5e1;background:#fff;color:#111;border-radius:6px;padding:6px 10px;font-size:13px;cursor:pointer;text-decoration:none;white-space:nowrap}'
+        + '.wcv-btn:hover{background:#eef2f7}.wcv-btn[hidden]{display:none}'
+        + '.wcv-cuerpo{flex:1;min-height:0;display:flex}.wcv-frame{flex:1;width:100%;border:0}'
+        + '.wcv-msg{margin:auto;color:#475569;padding:20px;text-align:center}'
+        + '@media (max-width:700px){.wcv{padding:0}.wcv-caja{border-radius:0}}';
+      document.head.appendChild(st);
+    }
+    const ov = document.createElement('div'); ov.className = 'wcv';
+    ov.innerHTML = '<div class="wcv-caja" role="dialog" aria-label="Vista del archivo"><div class="wcv-cab"><b class="wcv-nom">' + esc(nombre || 'Archivo') + '</b>'
+      + '<a class="wcv-btn wcv-fuera" target="_blank" rel="noopener" hidden>↗ Abrir en otra pestaña</a><a class="wcv-btn wcv-baja" hidden>⬇ Descargar</a>'
+      + '<button type="button" class="wcv-btn wcv-x" aria-label="Cerrar">✕</button></div><div class="wcv-cuerpo"><div class="wcv-msg">Abriendo el archivo…</div></div></div>';
+    document.body.appendChild(ov);
+    const v = { ov, obj: null, tecla: ev => { if (ev.key === 'Escape') { ev.stopPropagation(); cerrarVisor(); } } };
+    visorAbierto = v;
+    document.addEventListener('keydown', v.tecla, true);
+    ov.addEventListener('click', ev => { if (ev.target === ov || (ev.target.closest && ev.target.closest('.wcv-x'))) cerrarVisor(); });
+    const cuerpo = ov.querySelector('.wcv-cuerpo'), fuera = ov.querySelector('.wcv-fuera'), baja = ov.querySelector('.wcv-baja');
+    const msg = t => { cuerpo.innerHTML = '<div class="wcv-msg">' + t + '</div>'; };
+    (async () => {
+      let url;
+      try { url = await obtenerUrl(); } catch (e) { msg('No se pudo abrir el archivo' + (e && e.message ? ': ' + esc(e.message) : '') + '.'); return; }
+      if (visorAbierto !== v) return;
+      fuera.href = url; fuera.hidden = false;
+      try {
+        const r = await fetch(url);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const b = new Blob([await r.arrayBuffer()], { type: 'application/pdf' });
+        if (visorAbierto !== v) return;
+        v.obj = URL.createObjectURL(b);
+        fuera.href = v.obj; baja.href = v.obj; baja.download = nombre || 'archivo.pdf'; baja.hidden = false;
+        cuerpo.innerHTML = '<iframe class="wcv-frame" title="' + esc(nombre || 'Archivo') + '"></iframe>';
+        cuerpo.querySelector('iframe').src = v.obj;
+      } catch (e) { msg('No se puede mostrar aquí. Usa “Abrir en otra pestaña”.'); }
+    })();
+  }
+  V.verPdf = visor;
+
+  async function abrirAdjunto(ruta, nombre) {
+    if (!MOVIL && esPdf(ruta)) { visor(() => urlFirmada(ruta), nombre || nombreDeRuta(ruta)); return; }
     const w = window.open('', '_blank');                         // se abre ya para que el navegador no lo bloquee
     const r = await V.sb.storage.from('portal-adjuntos').createSignedUrl(ruta, 300);
     if (r.error) { if (w) w.close(); aviso('No se pudo abrir el archivo: ' + r.error.message, true); return; }
@@ -678,6 +739,17 @@
     if (!a || !V.sb || !V.yo) return;
     const m = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(a.href);
     if (!m) return;
+    const nom = (a.title || a.textContent || '').replace('📄', '').trim();
+    if (!MOVIL && (esPdf(nom) || esPdf(a.textContent) || esPdf((a.getAttribute('href') || '').split('?')[0]))) {
+      e.preventDefault();
+      const href0 = a.href;
+      visor(async () => {
+        const r = await V.sb.from('adjuntos').select('ruta').like('url_externa', '%' + m[0] + '%').not('ruta', 'is', null).limit(1);
+        const ruta = r.data && r.data[0] && r.data[0].ruta;
+        return ruta ? await urlFirmada(ruta).catch(() => href0) : href0;
+      }, nom);
+      return;
+    }
     const w = window.open('', '_blank');                         // se abre ya para que el navegador no lo bloquee
     if (!w) return;
     e.preventDefault();
@@ -719,7 +791,7 @@
                           : V.sb.from('seguidores').insert({ item_id: F.id, usuario_id: V.yo.id }), sigo ? 'Ya no sigues este ítem' : 'Ahora sigues este ítem');
     }
     else if (a === 'borrar-com') { if (confirm('¿Borrar tu comentario?')) escribir(() => V.sb.from('comentarios').delete().eq('id', b.dataset.id), 'Comentario borrado'); }
-    else if (a === 'abrir-adj') { e.preventDefault(); abrirAdjunto(b.dataset.ruta); }
+    else if (a === 'abrir-adj') { e.preventDefault(); abrirAdjunto(b.dataset.ruta, (b.textContent || '').replace('📄', '').trim()); }
     else if (!editable()) return;
     else if (a === 'borrar-adj') quitarAdjunto(b.dataset.id, b.dataset.ruta);
     else if (a === 'menu-estado') {
@@ -1098,7 +1170,7 @@
     const a = e.target.closest && e.target.closest('a[data-adjt]');
     if (!a) return;
     e.preventDefault();
-    if (a.dataset.adjt) abrirAdjunto(a.dataset.adjt);
+    if (a.dataset.adjt) abrirAdjunto(a.dataset.adjt, (a.title || a.textContent || '').replace('📄', '').trim());
   });
 
   V.abrirFicha = abrir;
