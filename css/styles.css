@@ -85,22 +85,7 @@ body {
 }
 
 /* WC monogram */
-.brand-monogram {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border: 1.5px solid var(--accent);
-  border-radius: 6px;
-  font-family: 'DM Serif Display', serif;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--accent);
-  flex-shrink: 0;
-  line-height: 1;
-  letter-spacing: -0.5px;
-}
+.brand-monogram { display: inline-block; width: 32px; height: 32px; border-radius: 6px; background: #a31c09 url('https://wood-concept-bitacoras.vercel.app/api/icono?v=2&t=192') center / cover no-repeat; color: transparent; font-size: 0; overflow: hidden; flex-shrink: 0; line-height: 1; }
 
 .brand-name {
   font-family: 'Inter', sans-serif;
