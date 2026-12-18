@@ -353,11 +353,12 @@
 
   function refrescar() {
     clearTimeout(espera);
+    const falta = Math.max(700, 5000 - (Date.now() - ultimaCarga));   // como mucho una lectura cada 5 s, aunque lleguen muchos cambios juntos
     espera = setTimeout(function intentar() {
       if (!V.visible || document.hidden || !V.yo) { pendiente = true; return; }
       if (ocupada()) { espera = setTimeout(intentar, 2500); return; }
       V.cargar();
-    }, 700);
+    }, falta);
   }
 
   async function conectar() {
