@@ -265,10 +265,18 @@ const VistaProyectos = {
       this._error = null;
     } catch (e) {
       console.error(e);
-      this._error = e.message || String(e);
+      const msg = e.message || String(e);
+      // un tropiezo momentáneo de la base (tiempo agotado / red) se reintenta solo, hasta 2 veces
+      if ((this._reint = (this._reint || 0) + 1) <= 2 && /timeout|canceling|fetch|network|Failed/i.test(msg)) {
+        await new Promise(r => setTimeout(r, 1500 * this._reint));
+        this.cargando = false;
+        return await this.cargar();
+      }
+      this._error = msg;
     } finally {
       this.cargando = false;
     }
+    this._reint = 0;
     if (this.visible) this.dibujar();
   },
 
