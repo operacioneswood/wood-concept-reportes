@@ -149,7 +149,6 @@ const VistaProyectos = {
       const habiaCerrados = !!(this.ui && this.ui.cerrados);
       predeterminada = this._vEstandar();
       if (habiaCerrados) this.datos = null;           // hay que volver a leer sin los cerrados
-      else if (this.datos) this.raiz.innerHTML = '';   // para que no se conserve el desplazamiento
       window.scrollTo(0, 0);
     }
     if (!this.datos) {
@@ -157,6 +156,7 @@ const VistaProyectos = {
       await this.cargar();
     } else {
       this.dibujar();
+      if (entra) { const w = this.raiz.querySelector('.pv-tabla-wrap'); if (w) { w.scrollLeft = 0; w.scrollTop = 0; } }   // arranca arriba, sin vaciar la pantalla (evita el salto)
     }
     if (predeterminada) await this._vIr(predeterminada);
   },
