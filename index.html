@@ -30,14 +30,20 @@
     </div>
     <div class="nav-links">
       <button class="nav-btn active" data-screen="proyectos">Proyectos</button>
+      <button class="nav-btn" data-screen="muestras">Muestras</button>
       <button class="nav-btn" data-screen="acabados">Acabados por definir</button>
       <button class="nav-btn" data-screen="cronofab">Cronograma de fábrica</button>
       <button class="nav-btn" data-screen="upload">Reportes</button>
-      <button class="nav-btn" data-screen="report" id="nav-btn-report" disabled>Reporte mensual</button>
-      <button class="nav-btn" data-screen="dashboard">Dashboard histórico</button>
-      <button class="nav-btn" data-screen="compare">Comparar meses</button>
-      <button class="nav-btn" data-screen="team">Resumen del equipo</button>
-      <button class="nav-btn" data-screen="schedule">Estado de proyectos</button>
+      <div class="nav-mas" id="nav-mas">
+        <button type="button" class="nav-mas-btn" id="nav-mas-btn" aria-expanded="false" aria-controls="nav-mas-menu">Más ▾</button>
+        <div class="nav-mas-menu" id="nav-mas-menu" hidden>
+          <button class="nav-btn" data-screen="report" id="nav-btn-report" disabled>Reporte mensual</button>
+          <button class="nav-btn" data-screen="dashboard">Dashboard histórico</button>
+          <button class="nav-btn" data-screen="compare">Comparar meses</button>
+          <button class="nav-btn" data-screen="team">Resumen del equipo</button>
+          <button class="nav-btn" data-screen="schedule">Estado de proyectos</button>
+        </div>
+      </div>
     </div>
     <button type="button" class="nov-btn" id="btn-actualizaciones" style="align-self:center" title="Qué se movió en diseño en un periodo">🔔 Actualizaciones</button>
     <div class="nav-saved" id="nav-saved"></div>
@@ -253,6 +259,46 @@
     <div id="screen-proyectos" class="screen">
       <div class="pv-wrap" id="pv-body"></div>
     </div>
+
+    <div id="screen-muestras" class="screen">
+      <div id="muestras-body"></div>
+    </div>
+    <script>
+      (function () {
+        var b = document.querySelector('.nav-btn[data-screen="muestras"]'), caja = document.getElementById('muestras-body');
+        if (!b || !caja) return;
+        function medir(f) { f.style.height = Math.max(420, window.innerHeight - f.getBoundingClientRect().top - 4) + 'px'; }
+        b.addEventListener('click', function () {
+          var f = caja.querySelector('iframe');
+          if (!f) {
+            f = document.createElement('iframe');
+            f.title = 'Muestras';
+            f.src = '/planta/?solo=muestras';
+            f.style.cssText = 'display:block;width:100%;border:0;height:80vh';
+            caja.appendChild(f);
+            window.addEventListener('resize', function () { if (f.offsetParent) medir(f); });
+          }
+          setTimeout(function () { if (f.offsetParent) medir(f); }, 60);
+        });
+      })();
+      // Menú "Más": agrupa las pestañas de reportes para que la barra no se corte
+      (function () {
+        var caja = document.getElementById('nav-mas'), btn = document.getElementById('nav-mas-btn'), menu = document.getElementById('nav-mas-menu');
+        if (!caja || !btn || !menu) return;
+        function abrir(si) { menu.hidden = !si; btn.setAttribute('aria-expanded', si ? 'true' : 'false'); }
+        function estado() {
+          var hijos = [].slice.call(menu.querySelectorAll('.nav-btn'));
+          btn.classList.toggle('active', hijos.some(function (h) { return h.classList.contains('active'); }));
+          caja.style.display = hijos.every(function (h) { return h.hidden || h.style.display === 'none'; }) ? 'none' : '';
+        }
+        btn.addEventListener('click', function (e) { e.stopPropagation(); abrir(menu.hidden); });
+        menu.addEventListener('click', function () { abrir(false); });
+        document.addEventListener('click', function (e) { if (!e.target.closest('#nav-mas')) abrir(false); });
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape') abrir(false); });
+        new MutationObserver(estado).observe(menu, { attributes: true, subtree: true, attributeFilter: ['class', 'hidden', 'style'] });
+        estado();
+      })();
+    </script>
 
     <div id="screen-cronofab" class="screen">
       <div id="cronofab-body"></div>
