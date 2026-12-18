@@ -239,14 +239,19 @@ const VistaProyectos = {
   // ── Datos ────────────────────────────────────────────────
 
   async cargar() {
-    if (this.cargando) return;
+    // si una lectura anterior se quedó colgada (red caída a medias), a los 40 s se deja volver a intentar
+    if (this.cargando && Date.now() - (this._cargandoDesde || 0) < 40000) return;
     this.cargando = true;
+    this._cargandoDesde = Date.now();
     try {
-      const [rv, re, rc, ru] = await Promise.all([
+      const [rv, re, rc, ru] = await Promise.race([
+        new Promise((_, no) => setTimeout(() => no(new Error('timeout: la base tardó demasiado en responder')), 30000)),
+        Promise.all([
         this.sb.rpc('vista_proyectos', { p_con_cerrados: !!this.ui.cerrados }),
         this.estados.op.size ? { data: null } : this.sb.from('estados').select('aplica, clave, nombre, color, orden, tipo, etapa'),
         this.campos.size     ? { data: null } : this.sb.from('campos').select('clave, nombre, tipo, opciones'),
         this.sb.from('usuarios').select('id, nombre, iniciales, color, activo'),
+        ]),
       ]);
       const err = rv.error || re.error || rc.error || ru.error;
       if (err) throw err;
@@ -266,6 +271,7 @@ const VistaProyectos = {
       }
       this._igual = antes !== null && antes === JSON.stringify(this.datos, sinHora);
       this._error = null;
+      this._fallos = 0;
     } catch (e) {
       console.error(e);
       const msg = e.message || String(e);
@@ -275,7 +281,9 @@ const VistaProyectos = {
         this.cargando = false;
         return await this.cargar();
       }
-      this._error = msg;
+      // si ya hay datos en pantalla, un fallo suelto no se muestra ni redibuja: se conservan los datos y se reintenta en el próximo ciclo
+      this._fallos = (this._fallos || 0) + 1;
+      if (this.datos && this._fallos < 3) { this._error = null; this._igual = true; } else this._error = msg;
     } finally {
       this.cargando = false;
     }
